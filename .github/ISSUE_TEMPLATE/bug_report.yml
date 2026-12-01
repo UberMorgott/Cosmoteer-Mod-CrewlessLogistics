@@ -7,15 +7,15 @@ body:
       value: |
         Thanks for reporting. Please fill in every required field; reports without a log or mod list are usually impossible to reproduce.
 
-        **Game log location (Windows):** `%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\`
-        Paste `%USERPROFILE%\Saved Games\Cosmoteer\` into the Explorer address bar, open your numbered SteamID folder, then `Logs`. Attach the newest log from the session where the problem happened (`log YYYY-MM-DD HH_mm_ss.txt`). The game creates a new log at each start, so keep the affected session's log before restarting.
+        **Log location (Windows):** `%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\`
+        Paste `%USERPROFILE%\Saved Games\Cosmoteer\` into the Explorer address bar, open your numbered SteamID folder, then `Logs`. Attach the newest game log (`log YYYY-MM-DD HH_mm_ss.txt`), `CrewlessLogistics.Belts.log`, and the newest `log*_modloader.txt` (both mod/loader logs are created even without a crash; mention explicitly if either file is missing — that is the key clue when devices have no Electrical Network switch). The game creates a new log at each start, so keep the affected session's logs before restarting.
         Ships are in `...\Cosmoteer\<SteamID>\Saved Ships\`, saves in `...\Cosmoteer\<SteamID>\Saved Games\`.
   - type: input
     id: mod-version
     attributes:
       label: Mod version
       description: Shown next to Crewless Logistics in the in-game Mods list.
-      placeholder: "0.6.0"
+      placeholder: "0.6.1"
     validations:
       required: true
   - type: input
@@ -109,7 +109,7 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Game log file
-      description: Attach the newest `log YYYY-MM-DD HH_mm_ss.txt` from `%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\`.
+      label: Log files (game, mod, and mod loader)
+      description: 'Attach from `%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\`: the newest `log YYYY-MM-DD HH_mm_ss.txt`, `CrewlessLogistics.Belts.log`, and the newest `log*_modloader.txt`. Both mod and loader logs exist even without a crash — please state if either file is missing.'
     validations:
       required: true

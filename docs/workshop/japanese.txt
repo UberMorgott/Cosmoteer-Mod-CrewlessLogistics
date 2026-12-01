@@ -4,9 +4,19 @@ Crewless Logistics
 
 ケーブルでバッテリーを、コンベアで物資を運ぶ船を作れます。乗組員が資源運搬や装置への給電に費やす時間を減らせます。
 
+[h2]必須：Yet Another Mod Loader[/h2]
+電力網（各装置の[b]電力網[/b]スイッチと接続ポート）とベルトコンベアのどちらも、[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url] 経由で読み込む [b]CrewlessLogistics.Belts.dll[/b] で動作します。ローダーがないと、ケーブルやベルトはパーツとして表示されても、リアクターや装置に[b]電力網[/b]スイッチとポートが付かず、ベルトはただの床になります。
+[olist]
+[*]ローダーをサブスクライブし、ダウンロード完了を待ちます。
+[*]ゲームを終了。[b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] を開き、[b]Installer.bat[/b] を実行します。
+[*]ゲームを起動し、Mod一覧でCrewless Logisticsを有効化。確認画面でライブラリ（DLL）を信頼し、ゲームを再起動します。
+[*]Mod更新後はゲームを再起動してください。ライブラリの再信頼を求められた場合は承認して、もう一度再起動します。
+[/olist]
+[b]トラブルシューティング：[/b]ケーブルは建造メニューにあるのにリアクターや装置に[b]電力網[/b]スイッチが出ない場合、[b]Installer.bat[/b] で Yet Another Mod Loader が導入され、DLLが読み込まれ信頼されているか確認してください（リアクターで見るべきなのは[b]電力網[/b]です。[b]推進力配分[/b]は機関室の別スイッチです）。
+
 [b]バグ報告はコメント欄ではなく、GitHubへお願いします：[/b]
 [url=https://github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues]github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues[/url]
-Modとゲームのバージョン、他のMod、シングル／マルチプレイ、再現手順と、[b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b] 内の最新ログを添えてください。
+Modとゲームのバージョン、他のMod、シングル／マルチプレイ、再現手順と、[b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b] 内の最新ログ（[b]log YYYY-MM-DD HH_mm_ss.txt[/b]、[b]CrewlessLogistics.Belts.log[/b]、[b]log*_modloader.txt[/b]）を添えてください。
 
 [h2]乗組員の運搬に頼らない給電[/h2]
 ケーブルがリアクターや動力源コンデンサーから装置へ、バッテリーを丸ごと運びます。乗組員による運搬も併用できます。
@@ -33,15 +43,6 @@ Modとゲームのバージョン、他のMod、シングル／マルチプレ�
 [*]ベルトパーツは損傷を見た目に反映します。破壊・撤去されると、上のアイテムは床に落ちます。
 [/list]
 
-[h2]必須：Yet Another Mod Loader[/h2]
-コンベアはC#ライブラリで動作し、[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url] が必要です。なければベルトはただの床になります。
-[olist]
-[*]ローダーをサブスクライブし、ダウンロード完了を待ちます。
-[*]ゲームを終了。[b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] を開き、[b]Installer.bat[/b] を実行します。
-[*]ゲームを起動し、Mod一覧でCrewless Logisticsを有効化。確認画面でライブラリ（DLL）を信頼し、再起動します。
-[*]このModの更新後は毎回、ライブラリを再度信頼してください。
-[/olist]
-
 [h2]使い方[/h2]
 [olist]
 [*]上記の手順でローダーを入れてからModを有効にします。
@@ -51,5 +52,5 @@ Modとゲームのバージョン、他のMod、シングル／マルチプレ�
 
 [h2]マルチプレイと制限[/h2]
 全員が同じModバージョン、同じローダー、同じゲームバージョンを使用してください。
-0.6.0で保存したデータは、0.5.0以前のバージョンでは読み込めません。
-運べるのは丸ごとのバッテリーのみ。DLLを含むModの装置や、独自のエネルギー種別を使う装置には非対応です。
+0.6.0+で保存したデータは、0.5.0以前のバージョンでは読み込めません。
+運べるのは丸ごとのバッテリーのみ。他ModのDLLが実行時に生成するパーツや、独自のエネルギー資源を使うパーツには非対応です。

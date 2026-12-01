@@ -1,6 +1,6 @@
-# Crewless Logistics 0.6.0
+# Crewless Logistics 0.6.1
 
-Cosmoteer mod for game 0.30.5. The electrical network is ordinary `.rules`; conveyor belts run in `CrewlessLogistics.Belts.dll`, which requires Yet Another Mod Loader (Workshop 3577650065). Trust the library in the Mods list.
+Cosmoteer mod for game 0.30.5. `CrewlessLogistics.Belts.dll` (loaded by Yet Another Mod Loader, Workshop 3577650065) injects **Electrical Network** switches and sockets into powered parts at game load while the native network moves batteries, and also runs conveyor belts. Install Yet Another Mod Loader via its `Installer.bat`, trust the library (DLL) when asked, and restart the game (after updates, restart; if asked to trust the library again, confirm and restart once more). Without the loader/DLL, cables and belts appear as parts, but devices get no Electrical Network switch/sockets and belts are plain floor.
 
 ## Belts
 
@@ -10,8 +10,7 @@ Cosmoteer mod for game 0.30.5. The electrical network is ordinary `.rules`; conv
 ## Devices
 
 - Enable **Electrical Network** on each participating reactor, capacitor and consumer. The remembered switch defaults off. Thermal overclock is separate.
-- All 47 vanilla powered consumers, three reactor sizes and the capacitor are integrated.
-- Generated compatibility also covers standard-battery consumers from the enabled mods inspected when the package was built. This build includes four diagonal control rooms and three diagonal thrusters.
+- All 47 vanilla powered consumers, three reactor sizes and the capacitor are integrated, along with powered parts, reactors and power storages from other mods that use standard battery storage (injected at game load by `CrewlessLogistics.Belts.dll`).
 - Electrical ports follow permitted physical perimeter edges. Native prohibited construction zones and reserved barrel/exhaust cells are excluded. Original doors and crew access are preserved.
 - Consumers are receiving terminals. Capacitors and reactors relay the electrical network through native bidirectional buses. An empty reactor with generation off can relay energy when its electrical switch is on; it still cannot receive cells into its reserve.
 
@@ -34,7 +33,7 @@ Cosmoteer mod for game 0.30.5. The electrical network is ordinary `.rules`; conv
 
 ## Loading and testing
 
-After updating, save your session and reload the game. Enable Electrical Network on every device in the test circuit. Isolate crew battery delivery when checking the network itself.
+After updating, restart the game; if Yet Another Mod Loader asks to trust the library again, confirm and restart once more. Enable Electrical Network on every device in the test circuit (on reactors look for **Electrical Network**; **Thruster Power Distribution** is a separate switch on Engine Rooms). Isolate crew battery delivery when checking the network itself.
 
 Test a reactor and several consumers, then place one or two capacitors inline. Check continued consumer supply, capacitor recharge, reactor disconnection, cable cut/reconnect, rotated crossings, both floor/roof views, and an independent thermal branch.
 

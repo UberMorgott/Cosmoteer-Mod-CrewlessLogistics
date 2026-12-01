@@ -4,9 +4,19 @@ Crewless Logistics
 
 Construisez des vaisseaux où les câbles livrent les batteries et les tapis roulants acheminent les ressources. Votre équipage passe ainsi moins de temps à transporter des ressources et à alimenter les appareils électriques.
 
+[h2]Requis : Yet Another Mod Loader[/h2]
+Le réseau électrique (interrupteurs [b]Réseau électrique[/b] et prises sur les appareils) ainsi que les tapis roulants reposent sur [b]CrewlessLogistics.Belts.dll[/b] via [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]. Sans lui, les câbles et les tapis apparaissent comme pièces, mais les réacteurs et appareils n'ont ni interrupteur [b]Réseau électrique[/b] ni prises, et les tapis ne sont que du sol ordinaire.
+[olist]
+[*]Abonnez-vous au chargeur et attendez la fin du téléchargement.
+[*]Fermez le jeu. Ouvrez [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] et lancez [b]Installer.bat[/b].
+[*]Lancez le jeu, activez Crewless Logistics dans la liste des mods, autorisez sa bibliothèque (DLL) à la demande, puis redémarrez le jeu.
+[*]Après une mise à jour du mod, redémarrez le jeu ; si le chargeur demande à nouveau d'autoriser la bibliothèque, confirmez et redémarrez une fois de plus.
+[/olist]
+[b]Dépannage :[/b] si les câbles apparaissent dans le menu mais que les réacteurs ou appareils n'ont pas d'interrupteur [b]Réseau électrique[/b], vérifiez que Yet Another Mod Loader est installé via [b]Installer.bat[/b] et que la DLL est chargée et autorisée (sur les réacteurs, cherchez [b]Réseau électrique[/b] ; [b]Alimentation en énergie de la propulsion[/b] est un interrupteur distinct des salles des machines).
+
 [b]Un bug ? Signalez-le uniquement sur GitHub, pas dans les commentaires :[/b]
 [url=https://github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues]github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues[/url]
-Précisez les versions du mod et du jeu, les autres mods, le mode solo ou multijoueur et les étapes pour reproduire le problème. Joignez le journal le plus récent dans [b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b].
+Précisez les versions du mod et du jeu, les autres mods, le mode solo ou multijoueur et les étapes pour reproduire le problème. Joignez les journaux les plus récents ([b]log YYYY-MM-DD HH_mm_ss.txt[/b], [b]CrewlessLogistics.Belts.log[/b] et [b]log*_modloader.txt[/b]) dans [b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b].
 
 [h2]L'électricité sans transport par l'équipage[/h2]
 Les câbles acheminent des batteries entières des réacteurs et des condensateurs d'énergie directement aux appareils électriques. L'équipage peut continuer à les ravitailler en parallèle.
@@ -33,15 +43,6 @@ Les pièces se trouvent dans les onglets [b]Soutes[/b] et [b]Alimentation[/b].
 [*]Les pièces des tapis affichent les dégâts. Les objets qu'elles portent tombent au sol si elles sont détruites ou retirées.
 [/list]
 
-[h2]Requis : Yet Another Mod Loader[/h2]
-Les tapis fonctionnent grâce à une bibliothèque C# et nécessitent [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]. Sans elle, les tapis ne sont que du sol ordinaire.
-[olist]
-[*]Abonnez-vous au chargeur et attendez la fin du téléchargement.
-[*]Fermez le jeu. Ouvrez [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] et lancez [b]Installer.bat[/b].
-[*]Lancez le jeu, activez Crewless Logistics dans la liste des mods, autorisez sa bibliothèque (DLL) à la demande, puis redémarrez.
-[*]Autorisez à nouveau la bibliothèque après chaque mise à jour de ce mod.
-[/olist]
-
 [h2]Utilisation[/h2]
 [olist]
 [*]Activez le mod après avoir installé le chargeur comme indiqué ci-dessus.
@@ -51,5 +52,5 @@ Les tapis fonctionnent grâce à une bibliothèque C# et nécessitent [url=https
 
 [h2]Multijoueur et limites[/h2]
 Tous les joueurs doivent avoir la même version du mod, le même chargeur et la même version du jeu.
-Les sauvegardes créées avec la 0.6.0 ne peuvent pas être chargées dans la 0.5.0 ni dans les versions antérieures.
-Seules les batteries entières sont transportées. Les appareils des mods qui incluent des DLL ou utilisent leurs propres types d'énergie ne sont pas pris en charge.
+Les sauvegardes créées avec la 0.6.0+ ne peuvent pas être chargées dans la 0.5.0 ni dans les versions antérieures.
+Seules les batteries entières sont transportées. Les pièces créées à l'exécution par la DLL d'un autre mod ou utilisant des ressources énergétiques personnalisées ne sont pas prises en charge.

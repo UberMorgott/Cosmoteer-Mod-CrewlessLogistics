@@ -4,9 +4,19 @@ Crewless Logistics
 
 让电缆运送电池，传送带输送物资，船员就能少花时间搬资源、给设备送电。
 
+[h2]必需：Yet Another Mod Loader[/h2]
+电网（各设备的[b]电网[/b]开关与接口）和传送带都依赖通过 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url] 加载的 [b]CrewlessLogistics.Belts.dll[/b]。没有它，电缆和传送带虽然会作为部件显示，但反应堆和用电设备不会出现[b]电网[/b]开关和接口，传送带也只是普通地板。
+[olist]
+[*]订阅加载器，等待下载完成。
+[*]关闭游戏，打开 [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b]，运行 [b]Installer.bat[/b]。
+[*]启动游戏，在模组列表启用 Crewless Logistics，按提示信任其库（DLL），然后重启游戏。
+[*]模组更新后请重启游戏；如果加载器再次询问是否信任该库，确认后再重启一次。
+[/olist]
+[b]故障排查：[/b]如果建造菜单里有电缆，但反应堆或设备没有[b]电网[/b]开关，请检查是否已通过 [b]Installer.bat[/b] 安装 Yet Another Mod Loader，以及 DLL 是否已加载并受信任（反应堆上请找[b]电网[/b]开关；[b]推进器能源分配[/b]是引擎室上的另一个独立开关）。
+
 [b]发现了问题？请只在GitHub反馈，不要发在评论区：[/b]
 [url=https://github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues]github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues[/url]
-请附上模组和游戏版本、其他模组、单人／多人模式、复现步骤，以及[b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b]中的最新日志。
+请附上模组和游戏版本、其他模组、单人／多人模式、复现步骤，以及[b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b]中的最新日志（[b]log YYYY-MM-DD HH_mm_ss.txt[/b]、[b]CrewlessLogistics.Belts.log[/b] 和 [b]log*_modloader.txt[/b]）。
 
 [h2]供电无需船员搬运[/h2]
 电缆将整块电池从反应堆和能源电容器直接送到用电设备，船员也仍可同时运送。
@@ -33,15 +43,6 @@ Crewless Logistics
 [*]传送带部件会显示损伤。部件被摧毁或拆除时，上面的物品会掉落。
 [/list]
 
-[h2]必需：Yet Another Mod Loader[/h2]
-传送带由C#库驱动，需要[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]。没有它，传送带就只是普通地板。
-[olist]
-[*]订阅加载器，等待下载完成。
-[*]关闭游戏，打开[b]<Steam>\steamapps\workshop\content\799600\3577650065[/b]，运行[b]Installer.bat[/b]。
-[*]启动游戏，在模组列表启用Crewless Logistics，按提示信任其库（DLL），然后重启。
-[*]本模组每次更新后，都需重新信任库。
-[/olist]
-
 [h2]使用方法[/h2]
 [olist]
 [*]按上述步骤安装加载器后，启用模组。
@@ -51,5 +52,5 @@ Crewless Logistics
 
 [h2]多人游戏与限制[/h2]
 所有玩家需使用相同模组版本、相同加载器和相同游戏版本。
-0.6.0版本的存档无法在0.5.0及更早版本中读取。
-只能运输整块电池。不支持附带DLL或使用自定义能源类型的模组设备。
+0.6.0+版本的存档无法在0.5.0及更早版本中读取。
+只能运输整块电池。不支持由其他模组的DLL在运行时创建的部件，或使用自定义能源资源的部件。

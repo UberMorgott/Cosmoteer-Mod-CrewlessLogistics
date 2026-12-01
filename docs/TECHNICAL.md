@@ -2,7 +2,7 @@
 
 How Crewless Logistics works internally and how it is verified. User-facing overview: `README.md`; history: `CHANGELOG.md`.
 
-Native electrical networks for Cosmoteer 0.30.5. The energy network is ordinary `.rules`; the only DLL is the belt sim `CrewlessLogistics.Belts.dll` ([`BELTS_DESIGN.md`](BELTS_DESIGN.md)), loaded by Yet Another Mod Loader (Workshop 3577650065).
+Native electrical networks and conveyor logistics for Cosmoteer 0.30.5. `CrewlessLogistics.Belts.dll` (loaded by Yet Another Mod Loader, Workshop 3577650065) injects **Electrical Network** switches and device sockets into powered parts at game load (`belts/src/NetworkCoverage.cs`) while the native network moves batteries, and also runs the belt simulation ([`BELTS_DESIGN.md`](BELTS_DESIGN.md)).
 
 ## Behavior
 
@@ -19,11 +19,9 @@ Cable art is plain PNG sprites on vanilla render layers, with no custom shader. 
 
 ## Device discovery and ports
 
-Installation-time discovery reads the native part registry after the enabled mods' declarative actions. The shared generator adds electrical ports to permitted physical perimeter edges, excluding reserved barrel/exhaust cells and matching native prohibited-build zones. Existing thermal attachment locations can also carry an independent electrical port.
+Discovery runs in the game, once per load: `CrewlessLogistics.Belts.dll` postfixes the private `Assets.ApplyPreLoadMods(OTFile)`, which runs after every enabled mod's native actions and before the rules are read, and adds the electrical switch, adapters, and permitted perimeter ports to each registered part's own Components overlay (`belts/src/NetworkCoverage.cs`, see `docs/PORT_COVERAGE.md`). Reserved barrel/exhaust cells and native prohibited-build zones are excluded; existing thermal attachment locations can also carry an independent electrical port.
 
-The current catalog contains the 96 vanilla parts plus 10 modded parts. It finds all 47 vanilla consumers, three reactors, the capacitor, and seven added standard-battery consumers: four diagonal control rooms and three diagonal thrusters. The other three added parts are ammunition magazines.
-
-Discovery runs in the game, once per load: `CrewlessLogistics.Belts.dll` postfixes the private `Assets.ApplyPreLoadMods(OTFile)`, which runs after every enabled mod's native actions and before the rules are read, and adds the adapters to each registered part's own Components overlay (`belts/src/NetworkCoverage.cs`, see `docs/PORT_COVERAGE.md`). Without the DLL (loader missing, game update breaking a patch target) devices get no sockets; the log says so. Custom DLL-created parts, custom resources and unknown storage transformations are skipped with a logged reason.
+This covers all 47 vanilla powered consumers, three reactors, and the capacitor, plus powered parts, reactors, and power storages from other enabled mods that use standard battery storage. Without the DLL (loader missing or DLL untrusted), devices get no Electrical Network switch or sockets and `Logs\CrewlessLogistics.Belts.log` may be absent; if the DLL loads but a patch target or coverage check fails and aborts, `Logs\CrewlessLogistics.Belts.log` records the reason. Runtime DLL-created parts, custom energy resources and unknown storage transformations are skipped with a logged reason in `Logs\CrewlessLogistics.Belts.log`.
 
 ## Build, verify and install
 

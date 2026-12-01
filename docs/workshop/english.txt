@@ -4,9 +4,19 @@ Crewless Logistics
 
 Build ships where cables deliver batteries and conveyors move supplies. Your crew can spend less time hauling resources and feeding powered devices.
 
+[h2]Required: Yet Another Mod Loader[/h2]
+Both the electrical network (device [b]Electrical Network[/b] switches and sockets) and conveyor belts rely on [b]CrewlessLogistics.Belts.dll[/b] through [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]. Without it, cables and belts appear as parts, but reactors and devices get no [b]Electrical Network[/b] switch or sockets and belts are plain floor.
+[olist]
+[*]Subscribe to the loader and wait for the download.
+[*]Close the game. Open [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] and run [b]Installer.bat[/b].
+[*]Start the game, enable Crewless Logistics in the Mods list, trust its library (DLL) when asked, and restart the game.
+[*]After a mod update, restart the game; if the loader asks to trust the library again, confirm and restart once more.
+[/olist]
+[b]Troubleshooting:[/b] If cables appear but reactors or devices have no [b]Electrical Network[/b] switch, check that Yet Another Mod Loader is installed ([b]Installer.bat[/b]) and the DLL is loaded and trusted (on reactors look for [b]Electrical Network[/b]; [b]Thruster Power Distribution[/b] is a separate switch on Engine Rooms).
+
 [b]Found a bug? Report it only on GitHub, not in the comments:[/b]
 [url=https://github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues]github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues[/url]
-Include mod and game versions, other mods, single-player/multiplayer, steps to reproduce, and the newest log from [b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b].
+Include mod and game versions, other mods, single-player/multiplayer, steps to reproduce, and the newest logs ([b]log YYYY-MM-DD HH_mm_ss.txt[/b], [b]CrewlessLogistics.Belts.log[/b], and [b]log*_modloader.txt[/b]) from [b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b].
 
 [h2]Electricity without crew delivery[/h2]
 Cables carry whole batteries from reactors and Power Capacitors straight to powered devices. Crew delivery still works alongside them.
@@ -16,7 +26,7 @@ Cables carry whole batteries from reactors and Power Capacitors straight to powe
 [*][b]Heat/electric crossover:[/b] heat along one axis, electricity along the other.
 [*]Every reactor, capacitor and powered device has an [b]Electrical Network[/b] switch. It is off by default and saved. Turn it on for each device you want connected.
 [*]Reactors supply first. Capacitors supply only when no connected reactor has a whole battery; they charge from reactors after devices are supplied.
-[*][b]Engine Rooms[/b] receive network power and pass batteries to the engines and thrusters they buff. Enable the room's Electrical Network and power distribution switches, plus each recipient's Electrical Network switch.
+[*][b]Engine Rooms[/b] receive network power and pass batteries to the engines and thrusters they buff. Enable the room's Electrical Network and Thruster Power Distribution switches, plus each recipient's Electrical Network switch.
 [/list]
 Supports all vanilla powered devices and, automatically, powered parts from other mods that use standard battery storage (for example [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3602446152]Diagonal Thruster Plus[/url] and [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3541853292]Diagonal Cockpits[/url]).
 Reactors and power storages from other mods also join the network automatically, controlled by their own switches. Parts that run on other resources (for example hyperium) are not covered.
@@ -33,15 +43,6 @@ Parts are in the [b]Storage[/b] and [b]Power[/b] tabs.
 [*]Belt parts show damage. Items on a part drop when it is destroyed or removed.
 [/list]
 
-[h2]Required: Yet Another Mod Loader[/h2]
-Conveyors run in a C# library and need [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]. Without it, belts are plain floor.
-[olist]
-[*]Subscribe to the loader and wait for the download.
-[*]Close the game. Open [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] and run [b]Installer.bat[/b].
-[*]Start the game, enable Crewless Logistics in the Mods list, trust its library (DLL) when asked, and restart.
-[*]After every update of this mod, trust the library again.
-[/olist]
-
 [h2]How to use[/h2]
 [olist]
 [*]Enable the mod after installing the loader as above.
@@ -51,5 +52,5 @@ Conveyors run in a C# library and need [url=https://steamcommunity.com/sharedfil
 
 [h2]Multiplayer and limits[/h2]
 All players need the same mod version, the same loader and the same game version.
-Saves made with 0.6.0 cannot be loaded by 0.5.0 or older.
-Only whole batteries move. Devices from mods that ship DLLs or use their own energy types are not supported.
+Saves made with 0.6.0+ cannot be loaded by 0.5.0 or older.
+Only whole batteries move. Parts created at runtime by another mod's DLL or using custom energy resources are not supported.

@@ -2,6 +2,15 @@
 
 All notable changes to Crewless Logistics (formerly Powergrid). Versions match `mod/mod.rules` `Version`.
 
+## 0.6.1 (2026-12-01)
+
+Documentation, Workshop description, and issue-template update; `CrewlessLogistics.Belts.dll` and belt protocol 9 are unchanged from 0.6.0.
+
+- Clarified across `mod/mod.rules`, all eight Steam Workshop descriptions (`docs/workshop/*.txt`), `README.md`, `mod/README.md`, `docs/TECHNICAL.md`, and `docs/BELTS_DESIGN.md` that Yet Another Mod Loader (`3577650065`, installed via `Installer.bat`) and trusting `CrewlessLogistics.Belts.dll` are required for **both** electrical network device switches/sockets and conveyor belts.
+- Added troubleshooting guidance for missing **Electrical Network** switches (checking loader installation/DLL loading, and distinguishing **Thruster Power Distribution** on Engine Rooms) and updated post-update restart/re-trust instructions.
+- Narrowed the documented modded-device limitation to parts created at runtime by another mod's DLL or using custom energy resources, and aligned save-compatibility wording to `0.6.0+`.
+- Updated the GitHub Bug report template to request `CrewlessLogistics.Belts.log` and the newest `log*_modloader.txt` alongside the game log (noting if either is missing).
+
 ## 0.6.0
 
 Published on the stable Steam Workshop item 3827751334 (2026-11-06).

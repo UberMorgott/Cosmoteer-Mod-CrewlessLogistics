@@ -4,9 +4,19 @@ Crewless Logistics
 
 Construa naves onde os cabos levam baterias e as esteiras transportam suprimentos. Assim, sua tripulação passa menos tempo carregando recursos e abastecendo dispositivos elétricos.
 
+[h2]Requer: Yet Another Mod Loader[/h2]
+Tanto a rede elétrica (interruptores de [b]Rede elétrica[/b] e conexões nos dispositivos) quanto as esteiras funcionam por meio de [b]CrewlessLogistics.Belts.dll[/b] com [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]. Sem ele, cabos e esteiras aparecem como peças, mas reatores e dispositivos ficam sem interruptor de [b]Rede elétrica[/b] e sem conexões, e as esteiras viram apenas piso comum.
+[olist]
+[*]Inscreva-se no carregador e espere o download terminar.
+[*]Feche o jogo. Abra [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] e execute [b]Installer.bat[/b].
+[*]Inicie o jogo, ative Crewless Logistics na lista de mods, marque sua biblioteca (DLL) como confiável quando solicitado e reinicie o jogo.
+[*]Após uma atualização do mod, reinicie o jogo; se o carregador pedir novamente para marcar a biblioteca como confiável, confirme e reinicie mais uma vez.
+[/olist]
+[b]Solução de problemas:[/b] se os cabos aparecerem no menu, mas reatores ou dispositivos não tiverem o interruptor [b]Rede elétrica[/b], verifique se Yet Another Mod Loader foi instalado com [b]Installer.bat[/b] e se a DLL está carregada e marcada como confiável (nos reatores procure por [b]Rede elétrica[/b]; [b]Distribuição de energia do propulsor[/b] é um interruptor separado das salas dos motores).
+
 [b]Encontrou um bug? Relate apenas no GitHub, não nos comentários:[/b]
 [url=https://github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues]github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues[/url]
-Inclua as versões do mod e do jogo, outros mods, se está jogando solo ou no multijogador, os passos para reproduzir o problema e o log mais recente de [b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b].
+Inclua as versões do mod e do jogo, outros mods, se está jogando solo ou no multijogador, os passos para reproduzir o problema e os logs mais recentes ([b]log YYYY-MM-DD HH_mm_ss.txt[/b], [b]CrewlessLogistics.Belts.log[/b] e [b]log*_modloader.txt[/b]) de [b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b].
 
 [h2]Eletricidade sem transporte pela tripulação[/h2]
 Os cabos levam baterias inteiras dos reatores e capacitores de energia diretamente aos dispositivos elétricos. O transporte pela tripulação continua funcionando em paralelo.
@@ -33,15 +43,6 @@ As peças ficam nas abas [b]Armazenamento[/b] e [b]Energia[/b].
 [*]As peças das esteiras mostram os danos. Quando uma peça é destruída ou removida, os itens sobre ela caem no chão.
 [/list]
 
-[h2]Requer: Yet Another Mod Loader[/h2]
-As esteiras funcionam por meio de uma biblioteca C# e precisam de [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]. Sem ela, as esteiras são apenas piso comum.
-[olist]
-[*]Inscreva-se no carregador e espere o download terminar.
-[*]Feche o jogo. Abra [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] e execute [b]Installer.bat[/b].
-[*]Inicie o jogo, ative Crewless Logistics na lista de mods, marque sua biblioteca (DLL) como confiável quando solicitado e reinicie.
-[*]Após cada atualização deste mod, marque a biblioteca como confiável novamente.
-[/olist]
-
 [h2]Como usar[/h2]
 [olist]
 [*]Ative o mod depois de instalar o carregador como explicado acima.
@@ -51,5 +52,5 @@ As esteiras funcionam por meio de uma biblioteca C# e precisam de [url=https://s
 
 [h2]Multijogador e limitações[/h2]
 Todos os jogadores precisam da mesma versão do mod, do mesmo carregador e da mesma versão do jogo.
-Jogos salvos na 0.6.0 não podem ser carregados na 0.5.0 nem em versões anteriores.
-Só são transportadas baterias inteiras. Dispositivos de mods que incluam DLL ou usem tipos próprios de energia não são compatíveis.
+Jogos salvos na 0.6.0+ não podem ser carregados na 0.5.0 nem em versões anteriores.
+Só são transportadas baterias inteiras. Peças criadas em tempo de execução pela DLL de outro mod ou que usem recursos energéticos personalizados não são compatíveis.

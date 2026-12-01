@@ -4,9 +4,19 @@ Crewless Logistics
 
 Baue Schiffe, auf denen Kabel Batterien liefern und Förderbänder den Nachschub bewegen. So verbringt deine Crew weniger Zeit mit dem Transport von Ressourcen und der Versorgung elektrischer Geräte.
 
+[h2]Benötigt: Yet Another Mod Loader[/h2]
+Sowohl das Stromnetz (die [b]Stromnetz[/b]-Schalter und Anschlüsse an Geräten) als auch die Förderbänder nutzen [b]CrewlessLogistics.Belts.dll[/b] über [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]. Ohne ihn erscheinen Kabel und Bänder zwar als Bauteile, aber Reaktoren und Geräte erhalten keinen [b]Stromnetz[/b]-Schalter oder Anschluss und Bänder sind nur normaler Boden.
+[olist]
+[*]Abonniere den Loader und warte auf den Download.
+[*]Schließe das Spiel. Öffne [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] und starte [b]Installer.bat[/b].
+[*]Starte das Spiel, aktiviere Crewless Logistics in der Mod-Liste, erlaube auf Nachfrage die Bibliothek (DLL) und starte das Spiel neu.
+[*]Starte das Spiel nach einem Mod-Update neu; falls der Loader erneut fragt, ob die Bibliothek vertrauenswürdig ist, bestätige und starte noch einmal neu.
+[/olist]
+[b]Fehlerbehebung:[/b] Wenn Kabel im Baumenü erscheinen, aber Reaktoren oder Geräte keinen [b]Stromnetz[/b]-Schalter haben, prüfe, ob Yet Another Mod Loader über [b]Installer.bat[/b] installiert und die DLL geladen sowie erlaubt ist (suche bei Reaktoren nach [b]Stromnetz[/b]; [b]Schubdüsen-Energieverteilung[/b] ist ein separater Schalter in Maschinenräumen).
+
 [b]Einen Fehler gefunden? Melde ihn bitte nur auf GitHub, nicht in den Kommentaren:[/b]
 [url=https://github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues]github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues[/url]
-Gib Mod- und Spielversion, andere Mods, Einzelspieler/Mehrspieler und Schritte zum Nachstellen an. Füge das neueste Protokoll aus [b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b] hinzu.
+Gib Mod- und Spielversion, andere Mods, Einzelspieler/Mehrspieler und Schritte zum Nachstellen an. Füge die neuesten Protokolle ([b]log YYYY-MM-DD HH_mm_ss.txt[/b], [b]CrewlessLogistics.Belts.log[/b] und [b]log*_modloader.txt[/b]) aus [b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b] hinzu.
 
 [h2]Strom ohne Batterietransport durch die Crew[/h2]
 Kabel bringen ganze Batterien von Reaktoren und Energiekondensatoren direkt zu elektrischen Geräten. Die Crew kann sie weiterhin zusätzlich versorgen.
@@ -33,15 +43,6 @@ Die Teile findest du in den Reitern [b]Lagerung[/b] und [b]Energie[/b].
 [*]Bandteile zeigen Schäden an. Wird ein Teil zerstört oder entfernt, fallen die Gegenstände darauf herunter.
 [/list]
 
-[h2]Benötigt: Yet Another Mod Loader[/h2]
-Förderbänder laufen über eine C#-Bibliothek und benötigen [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]. Ohne sie sind die Bänder nur normaler Boden.
-[olist]
-[*]Abonniere den Loader und warte auf den Download.
-[*]Schließe das Spiel. Öffne [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] und starte [b]Installer.bat[/b].
-[*]Starte das Spiel, aktiviere Crewless Logistics in der Mod-Liste, erlaube auf Nachfrage die Bibliothek (DLL) und starte das Spiel neu.
-[*]Erlaube die Bibliothek nach jedem Update dieser Mod erneut.
-[/olist]
-
 [h2]So geht's[/h2]
 [olist]
 [*]Installiere den Loader wie oben beschrieben und aktiviere dann die Mod.
@@ -51,5 +52,5 @@ Förderbänder laufen über eine C#-Bibliothek und benötigen [url=https://steam
 
 [h2]Mehrspieler und Grenzen[/h2]
 Alle Spieler brauchen dieselbe Mod-Version, denselben Loader und dieselbe Spielversion.
-Mit 0.6.0 erstellte Spielstände lassen sich in 0.5.0 und älteren Versionen nicht laden.
-Es werden nur ganze Batterien transportiert. Geräte aus Mods, die DLL-Dateien mitbringen oder eigene Energiearten nutzen, werden nicht unterstützt.
+Mit 0.6.0+ erstellte Spielstände lassen sich in 0.5.0 und älteren Versionen nicht laden.
+Es werden nur ganze Batterien transportiert. Teile, die erst zur Laufzeit von der DLL einer anderen Mod erzeugt werden oder eigene Energieressourcen nutzen, werden nicht unterstützt.

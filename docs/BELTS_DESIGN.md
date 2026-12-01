@@ -1,6 +1,6 @@
 # Belts design (Factorio-style logistics) — spec, v1 implemented (§18)
 
-Status: v1 implemented on branch `feat/ammo-belts`, in-game verification pending. Game 0.30.5. Engine refs are to `E:\DEV\cosmoteer\Decompiled`
+Status: shipped on `main` (current version 0.6.1). Game 0.30.5. Engine refs are to `E:\DEV\cosmoteer\Decompiled`
 (`D:` = vanilla `D:\Steam\steamapps\common\Cosmoteer\Data\ships\terran`). Codex review folded in at the end.
 
 ## 0. Scope (owner decisions, latest wins)
@@ -10,7 +10,7 @@ Status: v1 implemented on branch `feat/ammo-belts`, in-game verification pending
 - Belts carry **any** resource (sulfur, iron, ammo, missile parts, ...) and reach **any** part, incl. cargo holds.
 - Parts: one auto-curving belt, two lanes, sideloading, 1x2 splitter (split + merge), one directional **connector**.
 - Dropped: underground belts, inserters/manipulators, separate extractor/loader, ammo-only lane types.
-- Energy network stays as is (rules); C# candidates only listed (section 13).
+- Energy network: native network moves batteries; since 0.5.0 `CrewlessLogistics.Belts.dll` (`NetworkCoverage.cs`) injects electrical network device switches and sockets at game load (without the loader/DLL, devices get no switches/sockets and belts are plain floor). Earlier C# candidates are listed in section 13.
 
 ## 1. Architecture: (A) C# belt sim vs (B) rules lanes + C# extensions
 
@@ -63,8 +63,8 @@ rules naming it fail to parse without the DLL. Without the DLL the rules load, b
 | `morgott.crewless_logistics.belt` | 1x1 | belt, auto straight/curve, 2 lanes |
 | `morgott.crewless_logistics.belt_splitter` | 1x2 | 2 in / 2 out, split + merge, lane-preserving |
 | `morgott.crewless_logistics.belt_connector` | 1x1 | directional room<->belt/room transfer, resource filter |
-| `morgott.crewless_logistics.belt_heat_crossing` | 1x1 | straight belt over a vanilla heat pipe (§19) |
-| `morgott.crewless_logistics.belt_cable_crossing` | 1x1 | straight belt over our electric cable (§19) |
+| `morgott.crewless_logistics.belt_heat_crossing` | 1x1 | *(retired; unified into `morgott.crewless_logistics.belt_crossing` in §25 / 0.4.1-beta+, kept in `OtherIDs`)* |
+| `morgott.crewless_logistics.belt_cable_crossing` | 1x1 | *(retired; unified into `morgott.crewless_logistics.belt_crossing` in §25 / 0.4.1-beta+, kept in `OtherIDs`)* |
 
 Retired prototype IDs (`ammo_belt`, `ammo_belt_corner_left/right`, `ammo_belt_merger`, `ammo_belt_splitter`,
 `mod/ammo_belt_common.rules:10-17`) were never in a Workshop release (0.3.5 description says logistics "planned"), so
@@ -282,7 +282,7 @@ Sprites needed (Codex image gen later; 64 px/tile like vanilla conveyor):
   description EN/RU top line: "Requires Yet Another Mod Loader (3577650065) installed via its Installer.bat".
   Replace "Rules-only, no DLL or loader" in `mod/mod.rules` Description.
 - Saves: energy parts/IDs unchanged -> 0.3.x saves load. Belt IDs are new.
-- Without loader installed: rules still load (no custom Types), energy works, belts inert. DLL logs a version warning.
+- Without loader installed: rules still load (no custom Types), but since 0.5.0 `CrewlessLogistics.Belts.dll` injects electrical network device switches/sockets at load time — without the loader/DLL, devices get no switches/sockets and belts are plain floor.
 - MP: every peer needs same mod + loader + DLL version.
 
 ## 13. Energy network: C# candidates (not redesigned here)
@@ -301,7 +301,9 @@ after belts ship.
 - P5: `ReceiveResources` into weapons/factories outside crew path does not break anticipated-delivery bookkeeping
   (`IResourceSink.UpdateAnticipatedDelivery`, `IResourceSink.cs:197`).
 
-### 14.1 Probe results (2026-10-27, code in `belts/`)
+### 14.1 Historical pre-release probe results (2026-10-27, code in `belts/`)
+
+Historical pre-release verification notes recorded before 0.4.0 shipped; kept for traceability.
 
 Headless: `dotnet test` (xUnit project `belts\tests\CrewlessLogistics.Belts.Tests.csproj`, in `CrewlessLogistics.sln`;
 shared .NET 10 runtime + real 0.30.5 `Cosmoteer.dll` from the game folder + loader `0Harmony.dll`; game-backed tests skip

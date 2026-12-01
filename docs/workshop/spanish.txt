@@ -4,9 +4,19 @@ Crewless Logistics
 
 Construye naves donde los cables llevan baterías y las cintas transportadoras mueven suministros. Así tu tripulación dedica menos tiempo a transportar recursos y abastecer dispositivos eléctricos.
 
+[h2]Requiere: Yet Another Mod Loader[/h2]
+Tanto la red eléctrica (interruptores de [b]Red eléctrica[/b] y puertos en los dispositivos) como las cintas transportadoras dependen de [b]CrewlessLogistics.Belts.dll[/b] mediante [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]. Sin él, los cables y cintas aparecen como piezas, pero los reactores y dispositivos no tendrán interruptor de [b]Red eléctrica[/b] ni puertos, y las cintas serán suelo normal.
+[olist]
+[*]Suscríbete al cargador y espera a que se descargue.
+[*]Cierra el juego. Abre [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] y ejecuta [b]Installer.bat[/b].
+[*]Inicia el juego, activa Crewless Logistics en la lista de mods, autoriza su biblioteca (DLL) cuando se te pida y reinicia el juego.
+[*]Tras una actualización del mod, reinicia el juego; si el cargador vuelve a pedir permiso para la biblioteca, confírmalo y reinicia una vez más.
+[/olist]
+[b]Solución de problemas:[/b] si los cables aparecen en el menú pero los reactores o dispositivos no tienen interruptor de [b]Red eléctrica[/b], comprueba que Yet Another Mod Loader esté instalado con [b]Installer.bat[/b] y que la DLL esté cargada y autorizada (en los reactores busca [b]Red eléctrica[/b]; [b]Distribución de energía del propulsor[/b] es un interruptor distinto de las Salas de Máquinas).
+
 [b]¿Has encontrado un error? Repórtalo solo en GitHub, no en los comentarios:[/b]
 [url=https://github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues]github.com/UberMorgott/Cosmoteer-Mod-CrewlessLogistics/issues[/url]
-Incluye las versiones del mod y del juego, otros mods, si juegas en solitario o en multijugador, los pasos para reproducirlo y el registro más reciente de [b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b].
+Incluye las versiones del mod y del juego, otros mods, si juegas en solitario o en multijugador, los pasos para reproducirlo y los registros más recientes ([b]log YYYY-MM-DD HH_mm_ss.txt[/b], [b]CrewlessLogistics.Belts.log[/b] y [b]log*_modloader.txt[/b]) de [b]%USERPROFILE%\Saved Games\Cosmoteer\<SteamID>\Logs\[/b].
 
 [h2]Electricidad sin transporte manual[/h2]
 Los cables llevan baterías enteras desde reactores y Condensadores de Potencia directamente a los dispositivos eléctricos. La tripulación puede seguir abasteciéndolos a la vez.
@@ -33,15 +43,6 @@ Las piezas están en las pestañas [b]Almacenamiento[/b] y [b]Potencia[/b].
 [*]Las piezas de las cintas muestran los daños. Si una pieza se destruye o se retira, los objetos que llevaba caen al suelo.
 [/list]
 
-[h2]Requiere: Yet Another Mod Loader[/h2]
-Las cintas funcionan mediante una biblioteca de C# y necesitan [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3577650065]Yet Another Mod Loader[/url]. Sin ella, las cintas son suelo normal.
-[olist]
-[*]Suscríbete al cargador y espera a que se descargue.
-[*]Cierra el juego. Abre [b]<Steam>\steamapps\workshop\content\799600\3577650065[/b] y ejecuta [b]Installer.bat[/b].
-[*]Inicia el juego, activa Crewless Logistics en la lista de mods, autoriza su biblioteca (DLL) cuando se te pida y reinicia.
-[*]Vuelve a autorizar la biblioteca después de cada actualización de este mod.
-[/olist]
-
 [h2]Cómo usarlo[/h2]
 [olist]
 [*]Activa el mod después de instalar el cargador como se indica arriba.
@@ -51,5 +52,5 @@ Las cintas funcionan mediante una biblioteca de C# y necesitan [url=https://stea
 
 [h2]Multijugador y limitaciones[/h2]
 Todos los jugadores necesitan la misma versión del mod, el mismo cargador y la misma versión del juego.
-Las partidas guardadas con la 0.6.0 no se pueden cargar en la 0.5.0 ni en versiones anteriores.
-Solo se transportan baterías enteras. No se admiten dispositivos de mods que incluyan archivos DLL o usen sus propios tipos de energía.
+Las partidas guardadas con la 0.6.0+ no se pueden cargar en la 0.5.0 ni en versiones anteriores.
+Solo se transportan baterías enteras. No se admiten piezas creadas en tiempo de ejecución por la DLL de otro mod o que usen recursos energéticos personalizados.
