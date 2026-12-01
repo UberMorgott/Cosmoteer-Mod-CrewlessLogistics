@@ -4,12 +4,15 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Cosmoteer.Data;
 using Cosmoteer.Game;
 using Cosmoteer.Game.Multiplayer;
 using Cosmoteer.Ships;
 using Cosmoteer.Ships.Blueprints;
+using Cosmoteer.Ships.Crew.Jobs;
 using Cosmoteer.Ships.Parts;
+using Cosmoteer.Ships.Resources;
 using Halfling;
 using Halfling.ObjectBits;
 using Halfling.ObjectText;
@@ -73,6 +76,22 @@ internal static class Patcher
         throw new MissingMethodException("Part.IGenericSerializable.WriteTo");
     }
 
+    /// <summary>Fail-closed check for private game fields read directly by <see cref="PartRoom"/>.</summary>
+    public static void VerifyGameFields()
+    {
+        VerifyStaticField(typeof(ResourceTransferJob), "s_sinkTransferJobs", typeof(ConditionalWeakTable<IResourceSink, List<ResourceTransferJob>>));
+        VerifyStaticField(typeof(ResourceTransferJob), "s_sourceTransferJobs", typeof(ConditionalWeakTable<IResourceSource, List<ResourceTransferJob>>));
+    }
+
+    private static void VerifyStaticField(Type owner, string name, Type expectedType)
+    {
+        FieldInfo? field = AccessTools.Field(owner, name);
+        if (field == null || !field.IsStatic || field.FieldType != expectedType)
+        {
+            throw new MissingFieldException(owner.FullName, $"{name} (expected static {expectedType})");
+        }
+    }
+
     public static void Apply()
     {
         var sw = Stopwatch.StartNew();
@@ -80,6 +99,7 @@ internal static class Patcher
         try
         {
             MethodBase[] t = Targets();
+            VerifyGameFields();
             RefuseInlinedTargets(t);
             harmony.Patch(t[0], postfix: Hook(nameof(Hooks.ShipCtorPostfix)));
             harmony.Patch(t[1], postfix: Hook(nameof(Hooks.PartLoadPostfix)));
@@ -120,6 +140,8 @@ internal static class Patcher
         Guid mvid = typeof(Harmony).Assembly.ManifestModule.ModuleVersionId;
         r.Add((mvid == new Guid("dc2e7251-4b84-4883-90eb-eb05a041522c"), $"P1 Harmony is the loader build (MVID {mvid})"));
         MethodBase[] t = Targets();
+        VerifyGameFields();
+        r.Add((true, "P1 ResourceTransferJob transfer-job fields match expected types"));
         RefuseInlinedTargets(t);
         r.Add((true, "P1 no R2R-inlined copies of: " + string.Join("; ", t.Select(m => m.FullDescription()))));
         Apply();

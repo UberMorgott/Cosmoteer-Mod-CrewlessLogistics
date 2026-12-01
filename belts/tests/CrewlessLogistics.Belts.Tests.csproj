@@ -23,6 +23,7 @@
     <Compile Include="..\src\BeltRenderState.cs" Link="BeltRenderState.cs" />
     <Compile Include="..\src\PortGeometry.cs" Link="PortGeometry.cs" />
     <Compile Include="..\src\DeviceClassifier.cs" Link="DeviceClassifier.cs" />
+    <Compile Include="..\src\TransferReservation.cs" Link="TransferReservation.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- Mod DLL copied next to the tests, never referenced: it holds the same belt types and is reached by reflection. -->

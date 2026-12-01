@@ -3,10 +3,12 @@ using Cosmoteer.Data;
 using Cosmoteer.Game.Multiplayer;
 using Cosmoteer.Resources;
 using Cosmoteer.Ships;
+using Cosmoteer.Ships.Crew.Jobs;
 using Cosmoteer.Ships.Networks;
 using Cosmoteer.Ships.Parts;
 using Cosmoteer.Ships.Parts.Resources;
 using Cosmoteer.Ships.Resources;
+using Cosmoteer.Simulation;
 
 namespace CrewlessLogistics.Belts;
 
@@ -66,7 +68,7 @@ internal sealed class PartRoom : IRoom
                 continue;
             }
             int type = IndexOf(s.ResourceType);
-            if (type < 0 || (filter >= 0 && type != filter) || s.Resources - rm.GetAnticipatedPickUp(s, MPValueType.Confirmed) <= 0
+            if (type < 0 || (filter >= 0 && type != filter) || s.Resources <= 0 || s.Resources - EffectivePickUp(rm, s) <= 0
                 || (acceptor != null && !acceptor.CanAccept(type)))
             {
                 continue;
@@ -76,16 +78,50 @@ internal sealed class PartRoom : IRoom
         return null;
     }
 
+    private static bool IsCrossShipNonTrade(ResourceTransferJob job) =>
+        job.TradeType == TradeType.None && job.Source?.Ship != null && job.Sink?.Ship != null && job.Source.Ship != job.Sink.Ship;
+
+    private int EffectivePickUp(ResourceManager rm, IResourceSource s)
+    {
+        int vanilla = rm.GetAnticipatedPickUp(s, MPValueType.Confirmed);
+        SimRoot? sim = _ship.Sim;
+        if (sim == null || !ResourceTransferJob.s_sourceTransferJobs.TryGetValue(s, out List<ResourceTransferJob>? jobs))
+        {
+            return vanilla;
+        }
+        // Order of s_sourceTransferJobs is non-deterministic: sum only order-independent integer deltas.
+        int delta = 0;
+        lock (jobs)
+        {
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                ResourceTransferJob job = jobs[i];
+                bool countsForShip = job.Ship != null && !job.Ship.IsEnemiesWith(_ship);
+                delta += TransferReservation.ManualPickUpDelta(
+                    job.IsManual,
+                    IsCrossShipNonTrade(job),
+                    job.Sim == sim,
+                    countsForShip,
+                    job.ResourcesRequested.Confirmed,
+                    job.ResourcesInHand,
+                    job.AnticipatedPickUp);
+            }
+        }
+        return vanilla - delta;
+    }
+
     public int FindSupply(int filter, IRoom? acceptor) => FindSource(filter, acceptor) is { } s ? IndexOf(s.ResourceType) : -1;
 
     public bool Take(int type) => FindSource(type, null)?.SubtractResources(1) == 1;
 
-    /// <summary>Vanilla GetAllAvailableResourceSinks gates; best = highest sort priority, then most room.</summary>
+    /// <summary>Vanilla GetAllAvailableResourceSinks gates; best = vanilla-compatible before fallback, then highest sort priority, then most room.</summary>
     private IResourceSink? BestSink(int type)
     {
         ID<ResourceRules> id = Ids[type];
         ResourceManager rm = _ship.Resources;
+        SimRoot? sim = _ship.Sim;
         IResourceSink? best = null;
+        bool bestFallback = false;
         int bestPrio = int.MinValue, bestCap = 0;
         foreach (ResourceManager.SinkInfo si in rm._sinks)
         {
@@ -94,21 +130,81 @@ internal sealed class PartRoom : IRoom
             {
                 continue;
             }
-            ID<ResourceRules> t = k.GetResourceType(MPValueType.Confirmed);
-            if (t != id && t != default)
+            int vanillaDelivery = rm.GetAnticipatedDelivery(k, MPValueType.Confirmed);
+            if (!TryEffectiveDelivery(k, id, sim, vanillaDelivery, out int effectiveDelivery, out bool isFallback))
             {
                 continue;
             }
-            int cap = k.GetRemainingCapacity(id, false) - rm.GetAnticipatedDelivery(k, MPValueType.Confirmed);
+            int cap = k.GetRemainingCapacity(id, false) - effectiveDelivery;
             int prio = k.GetSortPriority(false, MPValueType.Confirmed);
-            if (cap > 0 && (prio > bestPrio || (prio == bestPrio && cap > bestCap)))
+            if (TransferReservation.IsBetterSink(best != null, bestFallback, bestPrio, bestCap, isFallback, prio, cap))
             {
                 best = k;
+                bestFallback = isFallback;
                 bestPrio = prio;
                 bestCap = cap;
             }
         }
         return best;
+    }
+
+    private static bool TryEffectiveDelivery(IResourceSink k, ID<ResourceRules> id, SimRoot? sim, int vanillaDelivery, out int effectiveDelivery, out bool isFallback)
+    {
+        effectiveDelivery = vanillaDelivery;
+        isFallback = false;
+        bool emptyFlex = k is FlexResourceGrid.ResourceTile tile && !tile.ResourceType.HasValue;
+        if (emptyFlex)
+        {
+            ID<ResourceRules>? pref = ((FlexResourceGrid.ResourceTile)k).PreferredResourceType.Confirmed;
+            if (pref.HasValue && pref.Value != id)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            ID<ResourceRules> t = k.GetResourceType(MPValueType.Confirmed);
+            if (t != id && t != default)
+            {
+                return false;
+            }
+        }
+        if (vanillaDelivery <= 0 || sim == null || !ResourceTransferJob.s_sinkTransferJobs.TryGetValue(k, out List<ResourceTransferJob>? jobs))
+        {
+            if (emptyFlex)
+            {
+                ID<ResourceRules> t = k.GetResourceType(MPValueType.Confirmed);
+                return t == default || t == id;
+            }
+            return true;
+        }
+        // Order of s_sinkTransferJobs is non-deterministic: compute only order-independent sum + existence check.
+        int delta = 0;
+        lock (jobs)
+        {
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                ResourceTransferJob job = jobs[i];
+                bool inSim = job.Sim == sim;
+                bool isManual = job.IsManual;
+                bool isCrossShipNonTrade = IsCrossShipNonTrade(job);
+                int requested = job.ResourcesRequested.Confirmed;
+                int anticipated = job.AnticipatedDelivery;
+                if (emptyFlex && TransferReservation.KeepsDeliveryReservation(isManual, isCrossShipNonTrade, inSim, requested, anticipated) && job.ResourceType != id)
+                {
+                    return false;
+                }
+                delta += TransferReservation.ManualDeliveryDelta(isManual, isCrossShipNonTrade, inSim, requested, anticipated);
+            }
+        }
+        if (emptyFlex)
+        {
+            // PreferredResourceType and kept reservations already matched id; any remaining type mismatch is solely an unassigned cross-ship manual transfer.
+            ID<ResourceRules> t = k.GetResourceType(MPValueType.Confirmed);
+            isFallback = t != default && t != id;
+        }
+        effectiveDelivery = vanillaDelivery - delta;
+        return true;
     }
 
     public bool CanAccept(int type) => BestSink(type) != null;
