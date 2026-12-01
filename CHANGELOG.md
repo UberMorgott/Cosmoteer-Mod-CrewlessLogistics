@@ -2,6 +2,15 @@
 
 All notable changes to Crewless Logistics (formerly Powergrid). Versions match `mod/mod.rules` `Version`.
 
+## 0.6.2 (2026-12-02)
+
+Belt transfer-reservation fix and multiplayer protocol bump (`ProtocolVersion` 9 -> 10). Save format is unchanged and remains compatible with `0.6.0+` saves; all multiplayer clients must run `0.6.2`.
+
+- Fixed conveyors stopping pushing or pulling after ship-to-ship resource transfers when unassigned cross-ship manual transfer reservations filled factory input slots or empty cargo tiles (`PartRoom` / `TransferReservation`).
+- Kept active crew transfers, trade contracts, and same-ship manual resource moves reserved; free cargo tiles are always preferred over unassigned-manual fallback tiles.
+- Bumped belt simulation integrity `ProtocolVersion` from `9` to `10` to detect desyncs against older belt reservation logic (Cosmoteer also requires matching `mod.rules` versions at multiplayer join).
+- Added fail-closed startup validation for vanilla `ResourceTransferJob` backing tables in `Patcher.cs`.
+
 ## 0.6.1 (2026-12-01)
 
 Documentation, Workshop description, and issue-template update; `CrewlessLogistics.Belts.dll` and belt protocol 9 are unchanged from 0.6.0.
