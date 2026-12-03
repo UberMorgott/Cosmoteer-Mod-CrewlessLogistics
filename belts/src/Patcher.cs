@@ -12,6 +12,8 @@ using Cosmoteer.Ships;
 using Cosmoteer.Ships.Blueprints;
 using Cosmoteer.Ships.Crew.Jobs;
 using Cosmoteer.Ships.Parts;
+using Cosmoteer.Ships.Parts.Logic;
+using Cosmoteer.Ships.Parts.Resources;
 using Cosmoteer.Ships.Resources;
 using Halfling;
 using Halfling.ObjectBits;
@@ -79,16 +81,25 @@ internal static class Patcher
     /// <summary>Fail-closed check for private game fields read directly by <see cref="PartRoom"/>.</summary>
     public static void VerifyGameFields()
     {
-        VerifyStaticField(typeof(ResourceTransferJob), "s_sinkTransferJobs", typeof(ConditionalWeakTable<IResourceSink, List<ResourceTransferJob>>));
-        VerifyStaticField(typeof(ResourceTransferJob), "s_sourceTransferJobs", typeof(ConditionalWeakTable<IResourceSource, List<ResourceTransferJob>>));
+        VerifyField(typeof(ResourceTransferJob), "s_sinkTransferJobs", isStatic: true, typeof(ConditionalWeakTable<IResourceSink, List<ResourceTransferJob>>));
+        VerifyField(typeof(ResourceTransferJob), "s_sourceTransferJobs", isStatic: true, typeof(ConditionalWeakTable<IResourceSource, List<ResourceTransferJob>>));
+        VerifyField(typeof(ResourceManager), "s_infosBySink", isStatic: true, typeof(ConditionalWeakTable<IResourceSink, ResourceManager.SinkInfo>));
+        VerifyField(typeof(ResourceManager), "s_infosBySource", isStatic: true, typeof(ConditionalWeakTable<IResourceSource, ResourceManager.SourceInfo>));
+        VerifyField(typeof(ResourceManager), "_sinks", isStatic: false, typeof(List<ResourceManager.SinkInfo>));
+        VerifyField(typeof(ResourceManager), "_sources", isStatic: false, typeof(List<ResourceManager.SourceInfo>));
+        VerifyField(typeof(BaseResourceStorage), "_suppliesResourcesToggle", isStatic: false, typeof(IPartComponentToggle));
+        VerifyField(typeof(BaseResourceStorage), "_anticipatedResourceSources", isStatic: false, typeof(List<IAnticipatedResourceSource>));
+        VerifyField(typeof(MultiResourceStorage), "_storages", isStatic: false, typeof(List<IResourceStorage>));
+        VerifyField(typeof(ResourceStorageProxy), "_proxy", isStatic: false, typeof(ProxyHandler<IResourceStorage>));
+        VerifyField(typeof(InlineResourceConverter), "_fromStorage", isStatic: false, typeof(IResourceStorage));
     }
 
-    private static void VerifyStaticField(Type owner, string name, Type expectedType)
+    private static void VerifyField(Type owner, string name, bool isStatic, Type expectedType)
     {
         FieldInfo? field = AccessTools.Field(owner, name);
-        if (field == null || !field.IsStatic || field.FieldType != expectedType)
+        if (field == null || field.IsStatic != isStatic || field.FieldType != expectedType)
         {
-            throw new MissingFieldException(owner.FullName, $"{name} (expected static {expectedType})");
+            throw new MissingFieldException(owner.FullName, $"{name} (expected {(isStatic ? "static" : "instance")} {expectedType})");
         }
     }
 

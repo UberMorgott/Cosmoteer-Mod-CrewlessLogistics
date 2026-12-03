@@ -10,10 +10,10 @@ public sealed class TransferReservationTests
     private const int NoPref = -1;
 
     private static TransferJobSample Auto(int requested, int inHand, int anticipatedDelivery, int anticipatedPickUp, int type = Steel, bool inSim = true, bool countsForShip = true)
-        => new(IsManual: false, IsCrossShipNonTrade: true, InSim: inSim, CountsForShip: countsForShip, RequestedConfirmed: requested, InHand: inHand, AnticipatedDelivery: anticipatedDelivery, AnticipatedPickUp: anticipatedPickUp, ResourceType: type);
+        => new(IsManual: false, IsNonTrade: true, InSim: inSim, CountsForShip: countsForShip, RequestedConfirmed: requested, InHand: inHand, AnticipatedDelivery: anticipatedDelivery, AnticipatedPickUp: anticipatedPickUp, ResourceType: type);
 
-    private static TransferJobSample Manual(int requested, int inHand, int anticipatedDelivery, int anticipatedPickUp, int type = Steel, bool crossShipNonTrade = true, bool inSim = true, bool countsForShip = true)
-        => new(IsManual: true, IsCrossShipNonTrade: crossShipNonTrade, InSim: inSim, CountsForShip: countsForShip, RequestedConfirmed: requested, InHand: inHand, AnticipatedDelivery: anticipatedDelivery, AnticipatedPickUp: anticipatedPickUp, ResourceType: type);
+    private static TransferJobSample Manual(int requested, int inHand, int anticipatedDelivery, int anticipatedPickUp, int type = Steel, bool nonTrade = true, bool inSim = true, bool countsForShip = true)
+        => new(IsManual: true, IsNonTrade: nonTrade, InSim: inSim, CountsForShip: countsForShip, RequestedConfirmed: requested, InHand: inHand, AnticipatedDelivery: anticipatedDelivery, AnticipatedPickUp: anticipatedPickUp, ResourceType: type);
 
     private static int VanillaDelivery(ReadOnlySpan<TransferJobSample> jobs)
     {
@@ -91,12 +91,12 @@ public sealed class TransferReservationTests
     {
         TransferJobSample[] jobs =
         {
-            Auto(requested: 5, inHand: 1, anticipatedDelivery: 4, anticipatedPickUp: 3),                                               // kept: del +4, pick +3
-            Manual(requested: 10, inHand: 2, anticipatedDelivery: 4, anticipatedPickUp: 2, crossShipNonTrade: true),                   // kept active only: del +4, pick +2
-            Manual(requested: 6, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, crossShipNonTrade: true, countsForShip: true), // allied unassigned cross-ship manual: del +0, pick +0
-            Manual(requested: 7, inHand: 1, anticipatedDelivery: 0, anticipatedPickUp: 0, crossShipNonTrade: false),                   // trade or same-ship manual: del +7, pick +6
-            Manual(requested: 9, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, crossShipNonTrade: true, countsForShip: false), // enemy ship: included in sink, excluded in PerShipCount
-            Manual(requested: 8, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, crossShipNonTrade: true, inSim: false),      // other sim: excluded from vanilla and delta
+            Auto(requested: 5, inHand: 1, anticipatedDelivery: 4, anticipatedPickUp: 3),                                      // kept: del +4, pick +3
+            Manual(requested: 10, inHand: 2, anticipatedDelivery: 4, anticipatedPickUp: 2, nonTrade: true),                   // non-trade manual (cross-ship/nugget/same-ship) kept active only: del +4, pick +2
+            Manual(requested: 6, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, nonTrade: true, countsForShip: true), // allied unassigned non-trade manual: del +0, pick +0
+            Manual(requested: 7, inHand: 1, anticipatedDelivery: 0, anticipatedPickUp: 0, nonTrade: false),                   // trade manual: del +7, pick +6
+            Manual(requested: 9, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, nonTrade: true, countsForShip: false), // enemy ship: included in sink, excluded in PerShipCount
+            Manual(requested: 8, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, nonTrade: true, inSim: false),      // other sim: excluded from vanilla and delta
         };
 
         int vanillaDel = VanillaDelivery(jobs);
@@ -115,7 +115,7 @@ public sealed class TransferReservationTests
             Auto(requested: 4, inHand: 1, anticipatedDelivery: 3, anticipatedPickUp: 2, type: Steel),
             Manual(requested: 10, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, type: Iron),
             Manual(requested: 1, inHand: 0, anticipatedDelivery: 2, anticipatedPickUp: 2, type: Steel),
-            Manual(requested: 5, inHand: 1, anticipatedDelivery: 0, anticipatedPickUp: 0, type: Steel, crossShipNonTrade: false),
+            Manual(requested: 5, inHand: 1, anticipatedDelivery: 0, anticipatedPickUp: 0, type: Steel, nonTrade: false),
             Manual(requested: 6, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, type: Iron, countsForShip: false),
         };
         int vanillaDel = VanillaDelivery(items);
@@ -157,7 +157,7 @@ public sealed class TransferReservationTests
         Assert.False(TransferReservation.CanAcceptEmptyFlexTile(Iron, Steel, 0, ReadOnlySpan<TransferJobSample>.Empty));
         Assert.True(TransferReservation.CanAcceptEmptyFlexTile(Iron, NoPref, 0, ReadOnlySpan<TransferJobSample>.Empty));
 
-        // Unassigned non-trade manual transfer of another type does NOT block empty flex tile.
+        // Unassigned non-trade manual transfer (cross-ship, nugget, or same-ship) of another type does NOT block empty flex tile.
         TransferJobSample[] unassignedManualSteel = { Manual(requested: 8, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, type: Steel) };
         Assert.True(TransferReservation.CanAcceptEmptyFlexTile(Iron, NoPref, VanillaDelivery(unassignedManualSteel), unassignedManualSteel));
         Assert.True(TransferReservation.CanAcceptEmptyFlexTile(Iron, Iron, VanillaDelivery(unassignedManualSteel), unassignedManualSteel));
@@ -173,8 +173,8 @@ public sealed class TransferReservationTests
         Assert.False(TransferReservation.CanAcceptEmptyFlexTile(Iron, NoPref, VanillaDelivery(activeAutoSteel), activeAutoSteel));
         Assert.True(TransferReservation.CanAcceptEmptyFlexTile(Steel, NoPref, VanillaDelivery(activeAutoSteel), activeAutoSteel));
 
-        // Unassigned trade or same-ship manual transfer of another type DOES block; same type allowed.
-        TransferJobSample[] tradeManualSteel = { Manual(requested: 4, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, type: Steel, crossShipNonTrade: false) };
+        // Unassigned trade manual transfer of another type DOES block; same type allowed.
+        TransferJobSample[] tradeManualSteel = { Manual(requested: 4, inHand: 0, anticipatedDelivery: 0, anticipatedPickUp: 0, type: Steel, nonTrade: false) };
         Assert.False(TransferReservation.CanAcceptEmptyFlexTile(Iron, NoPref, VanillaDelivery(tradeManualSteel), tradeManualSteel));
         Assert.True(TransferReservation.CanAcceptEmptyFlexTile(Steel, NoPref, VanillaDelivery(tradeManualSteel), tradeManualSteel));
 
@@ -184,21 +184,21 @@ public sealed class TransferReservationTests
     }
 
     [Fact]
-    public void SameShipManualMoveStaysFullyReserved()
+    public void TradeManualTransferStaysFullyReserved()
     {
-        TransferJobSample[] sameShip = { Manual(requested: 12, inHand: 3, anticipatedDelivery: 0, anticipatedPickUp: 0, type: Steel, crossShipNonTrade: false) };
-        int vanillaDel = VanillaDelivery(sameShip);
-        int vanillaPick = VanillaPickUp(sameShip);
+        TransferJobSample[] trade = { Manual(requested: 12, inHand: 3, anticipatedDelivery: 0, anticipatedPickUp: 0, type: Steel, nonTrade: false) };
+        int vanillaDel = VanillaDelivery(trade);
+        int vanillaPick = VanillaPickUp(trade);
 
         Assert.Equal(12, vanillaDel);
         Assert.Equal(9, vanillaPick);
-        Assert.Equal(0, TransferReservation.ManualDeliveryDelta(isManual: true, isCrossShipNonTrade: false, inSim: true, requestedConfirmed: 12, anticipatedDelivery: 0));
-        Assert.Equal(0, TransferReservation.ManualPickUpDelta(isManual: true, isCrossShipNonTrade: false, inSim: true, countsForShip: true, requestedConfirmed: 12, inHand: 3, anticipatedPickUp: 0));
-        Assert.True(TransferReservation.KeepsDeliveryReservation(isManual: true, isCrossShipNonTrade: false, inSim: true, requestedConfirmed: 12, anticipatedDelivery: 0));
-        Assert.Equal(12, TransferReservation.EffectiveDelivery(vanillaDel, sameShip));
-        Assert.Equal(9, TransferReservation.EffectivePickUp(vanillaPick, sameShip));
-        Assert.False(TransferReservation.CanAcceptEmptyFlexTile(Iron, NoPref, vanillaDel, sameShip));
-        Assert.True(TransferReservation.CanAcceptEmptyFlexTile(Steel, NoPref, vanillaDel, sameShip));
+        Assert.Equal(0, TransferReservation.ManualDeliveryDelta(isManual: true, isNonTrade: false, inSim: true, requestedConfirmed: 12, anticipatedDelivery: 0));
+        Assert.Equal(0, TransferReservation.ManualPickUpDelta(isManual: true, isNonTrade: false, inSim: true, countsForShip: true, requestedConfirmed: 12, inHand: 3, anticipatedPickUp: 0));
+        Assert.True(TransferReservation.KeepsDeliveryReservation(isManual: true, isNonTrade: false, inSim: true, requestedConfirmed: 12, anticipatedDelivery: 0));
+        Assert.Equal(12, TransferReservation.EffectiveDelivery(vanillaDel, trade));
+        Assert.Equal(9, TransferReservation.EffectivePickUp(vanillaPick, trade));
+        Assert.False(TransferReservation.CanAcceptEmptyFlexTile(Iron, NoPref, vanillaDel, trade));
+        Assert.True(TransferReservation.CanAcceptEmptyFlexTile(Steel, NoPref, vanillaDel, trade));
     }
 
     [Fact]
@@ -224,5 +224,12 @@ public sealed class TransferReservationTests
         Assert.True(TransferReservation.IsBetterSink(hasBest: true, bestFallback: true, bestPrio: 131072 + 5, bestCap: 20, fallback: true, prio: fallbackPrio, cap: 10));
         Assert.True(TransferReservation.IsBetterSink(hasBest: true, bestFallback: false, bestPrio: freePrio, bestCap: 10, fallback: false, prio: freePrio, cap: 20));
         Assert.False(TransferReservation.IsBetterSink(hasBest: true, bestFallback: false, bestPrio: freePrio, bestCap: 20, fallback: false, prio: freePrio, cap: 20));
+
+        // Deterministic tie-break on equal (fallback, prio, cap): ordinal SerialID, then grid (y, x).
+        Assert.True(TransferReservation.IsBetterSink(true, false, freePrio, 20, false, freePrio, 20, "StorageB", 0, 0, "StorageA", 0, 0));
+        Assert.False(TransferReservation.IsBetterSink(true, false, freePrio, 20, false, freePrio, 20, "StorageA", 0, 0, "StorageB", 0, 0));
+        Assert.True(TransferReservation.IsBetterSink(true, false, freePrio, 20, false, freePrio, 20, "Grid", 1, 0, "Grid", 0, 3));
+        Assert.True(TransferReservation.IsBetterSink(true, false, freePrio, 20, false, freePrio, 20, "Grid", 0, 2, "Grid", 0, 1));
+        Assert.False(TransferReservation.IsBetterSink(true, false, freePrio, 20, false, freePrio, 20, "Grid", 0, 1, "Grid", 0, 2));
     }
 }

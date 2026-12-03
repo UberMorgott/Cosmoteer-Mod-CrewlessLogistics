@@ -13,8 +13,10 @@ using Cosmoteer.Simulation;
 namespace CrewlessLogistics.Belts;
 
 /// <summary>
-/// A vanilla part as connector endpoint via its registered crew sources/sinks (§7). No cache: the live ship registry is
-/// scanned per transfer (cargo tiles and launcher modes (un)register endpoints). Confirmed MP values only.
+/// A vanilla part as connector endpoint (§7): discovers direct physical storages on <c>Part.Components</c>
+/// (<c>TypedResourceGrid</c>, <c>ResourceStorage</c>, <c>FlexResourceGrid</c>) independently of crew
+/// <c>IsConsumptionEnabled</c>/<c>IsAutomaticSupplyEnabled</c> toggles, with fallback to <c>ResourceManager</c>
+/// for wrapper/custom storages. Confirmed MP values only.
 /// </summary>
 internal sealed class PartRoom : IRoom
 {
@@ -52,38 +54,250 @@ internal sealed class PartRoom : IRoom
 
     public static int IndexOf(ID<ResourceRules> id) => Cache().Index.TryGetValue(id, out int i) ? i : -1;
 
+    private static bool IsSupplyToggleOn(BaseResourceStorage s) =>
+        s._suppliesResourcesToggle == null || s._suppliesResourcesToggle.IsToggleOn;
+
+    private static bool IsConsumerEligible(ResourceConsumer? c) =>
+        c != null && (c.IsOperational || c.Rules.AllowNonOperationalMinPriorityDelivery);
+
     /// <summary>P2 gate: storages and grid tiles only; never construction/repair/status sinks, airlocks or energy-network storages.</summary>
     private static bool IsEndpoint(object o) =>
         o is TypedResourceGrid.ResourceTile or FlexResourceGrid.ResourceTile
-        || (o is BaseResourceStorage and not BasePartNetworkResourceStorage and not TypedResourceGrid);
+            or (BaseResourceStorage and not BasePartNetworkResourceStorage);
+
+    /// <summary>True when the direct Part.Components scan owns <paramref name="s"/> (exact partition with rm._sources fallback).</summary>
+    private static bool IsDirectSource(IReadOnlyList<PartComponent> components, IResourceSource s) => s switch
+    {
+        TypedResourceGrid.ResourceTile tile => !IsWrappedStorage(components, tile.Grid),
+        ResourceStorage rs when rs.GetType() == typeof(ResourceStorage) => !IsWrappedStorage(components, rs),
+        FlexResourceGrid.ResourceTile => true,
+        _ => false,
+    };
+
+    /// <summary>True when the direct Part.Components scan owns <paramref name="k"/> (exact partition with rm._sinks fallback).</summary>
+    private static bool IsDirectSink(IReadOnlyList<PartComponent> components, IResourceSink k) => k switch
+    {
+        TypedResourceGrid.ResourceTile tile => tile.Grid.Consumer is TypedResourceGridConsumer && !IsWrappedStorage(components, tile.Grid),
+        ResourceStorage rs when rs.GetType() == typeof(ResourceStorage) => !IsWrappedStorage(components, rs),
+        FlexResourceGrid.ResourceTile => true,
+        _ => false,
+    };
+
+    private static (string Key, int Y, int X) EndpointOrder(object o) => o switch
+    {
+        TypedResourceGrid.ResourceTile t => (t.Grid.Rules.SerialID, t.GridCell.Y, t.GridCell.X),
+        FlexResourceGrid.ResourceTile f => (f.Grid.Rules.SerialID, f.GridCell.Y, f.GridCell.X),
+        _ => (((PartComponent)o).Rules.SerialID, 0, 0),
+    };
+
+    /// <summary>True when a wrapper component (same-part or cross-part alias) owns <paramref name="storage"/> so direct scan must defer to the wrapper.</summary>
+    private static bool IsWrappedStorage(IReadOnlyList<PartComponent> components, BaseResourceStorage storage)
+    {
+        List<IAnticipatedResourceSource>? aliases = storage._anticipatedResourceSources;
+        if (aliases != null)
+        {
+            for (int i = 0; i < aliases.Count; i++)
+            {
+                if (aliases[i] is MultiResourceStorage or ResourceStorageProxy or InlineResourceConverter)
+                {
+                    return true;
+                }
+            }
+        }
+        for (int i = 0; i < components.Count; i++)
+        {
+            PartComponent c = components[i];
+            if (c is MultiResourceStorage mrs)
+            {
+                List<IResourceStorage>? list = mrs._storages;
+                if (list != null)
+                {
+                    for (int j = 0; j < list.Count; j++)
+                    {
+                        if (ReferenceEquals(list[j], storage))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            else if (c is ResourceStorageProxy rsp)
+            {
+                if (ReferenceEquals(rsp._proxy?.ProxiedComponent, storage))
+                {
+                    return true;
+                }
+            }
+            else if (c is InlineResourceConverter irc)
+            {
+                if (ReferenceEquals(irc._fromStorage, storage))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private struct BestSinkState
+    {
+        public IResourceSink? Sink;
+        public bool Fallback;
+        public int Prio;
+        public int Cap;
+        public string? Key;
+        public int Y;
+        public int X;
+    }
+
+    private static int VanillaAnticipatedDelivery(IResourceSink k) =>
+        ResourceManager.s_infosBySink.TryGetValue(k, out ResourceManager.SinkInfo? info) ? info.AnticipatedDelivery.Confirmed : 0;
+
+    private int VanillaAnticipatedPickUp(IResourceSource s) =>
+        ResourceManager.s_infosBySource.TryGetValue(s, out ResourceManager.SourceInfo? info)
+            ? info.AnticipatedPickUp?.GetCount(_ship, MPValueType.Confirmed) ?? 0
+            : 0;
 
     private IResourceSource? FindSource(int filter, IRoom? acceptor)
     {
-        ResourceManager rm = _ship.Resources;
-        foreach (ResourceManager.SourceInfo si in rm._sources)
+        IResourceSource? best = null;
+        string? bestKey = null;
+
+        IReadOnlyList<PartComponent> components = _part.Components;
+        for (int i = 0; i < components.Count; i++)
         {
-            IResourceSource s = si.Source;
-            if (s.Part != _part || !IsEndpoint(s) || !s.SuppliesResources)
+            PartComponent c = components[i];
+            if (c is TypedResourceGrid trg)
+            {
+                if (!trg.Rules.SuppliesResources || !IsSupplyToggleOn(trg) || trg.Resources <= 0 || IsWrappedStorage(components, trg))
+                {
+                    continue;
+                }
+                string key = trg.Rules.SerialID;
+                if (bestKey != null && string.CompareOrdinal(key, bestKey) >= 0)
+                {
+                    continue;
+                }
+                int type = IndexOf(trg.ResourceType);
+                if (type < 0 || (filter >= 0 && type != filter) || (acceptor != null && !acceptor.CanAccept(type)))
+                {
+                    continue;
+                }
+                int h = trg.GridHeight, w = trg.GridWidth;
+                bool found = false;
+                for (int y = 0; y < h && !found; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        TypedResourceGrid.ResourceTile tile = trg[x, y];
+                        if (tile.MaxResources > 0 && tile.Resources > 0 && tile.Resources - EffectivePickUp(tile) > 0)
+                        {
+                            best = tile;
+                            bestKey = key;
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            else if (c.GetType() == typeof(ResourceStorage))
+            {
+                var rs = (ResourceStorage)c;
+                if (!rs.Rules.SuppliesResources || !IsSupplyToggleOn(rs) || rs.Resources <= 0 || IsWrappedStorage(components, rs))
+                {
+                    continue;
+                }
+                string key = rs.Rules.SerialID;
+                if (bestKey != null && string.CompareOrdinal(key, bestKey) >= 0)
+                {
+                    continue;
+                }
+                int type = IndexOf(rs.ResourceType);
+                if (type < 0 || (filter >= 0 && type != filter) || rs.Resources - EffectivePickUp(rs) <= 0
+                    || (acceptor != null && !acceptor.CanAccept(type)))
+                {
+                    continue;
+                }
+                best = rs;
+                bestKey = key;
+            }
+            else if (c is FlexResourceGrid frg)
+            {
+                if (!frg.IsOperational)
+                {
+                    continue;
+                }
+                string key = frg.Rules.SerialID;
+                if (bestKey != null && string.CompareOrdinal(key, bestKey) >= 0)
+                {
+                    continue;
+                }
+                int h = frg.GridHeight, w = frg.GridWidth;
+                bool found = false;
+                for (int y = 0; y < h && !found; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        FlexResourceGrid.ResourceTile tile = frg[x, y];
+                        if (tile.Resources <= 0 || !tile.ResourceType.HasValue)
+                        {
+                            continue;
+                        }
+                        int type = IndexOf(tile.ResourceType.Value);
+                        if (type < 0 || (filter >= 0 && type != filter) || tile.Resources - EffectivePickUp(tile) <= 0
+                            || (acceptor != null && !acceptor.CanAccept(type)))
+                        {
+                            continue;
+                        }
+                        best = tile;
+                        bestKey = key;
+                        found = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (best != null)
+        {
+            return best;
+        }
+
+        int bestY = int.MaxValue, bestX = int.MaxValue;
+        List<ResourceManager.SourceInfo> sources = _ship.Resources._sources;
+        for (int i = 0; i < sources.Count; i++)
+        {
+            IResourceSource s = sources[i].Source;
+            if (s.Part != _part || !IsEndpoint(s) || IsDirectSource(components, s) || !s.SuppliesResources)
             {
                 continue;
             }
+            (string key, int y, int x) = EndpointOrder(s);
+            if (bestKey != null)
+            {
+                int cmp = string.CompareOrdinal(key, bestKey);
+                if (cmp > 0 || (cmp == 0 && (y > bestY || (y == bestY && x >= bestX))))
+                {
+                    continue;
+                }
+            }
             int type = IndexOf(s.ResourceType);
-            if (type < 0 || (filter >= 0 && type != filter) || s.Resources <= 0 || s.Resources - EffectivePickUp(rm, s) <= 0
+            if (type < 0 || (filter >= 0 && type != filter) || s.Resources <= 0 || s.Resources - EffectivePickUp(s) <= 0
                 || (acceptor != null && !acceptor.CanAccept(type)))
             {
                 continue;
             }
-            return s;
+            best = s;
+            bestKey = key;
+            bestY = y;
+            bestX = x;
         }
-        return null;
+        return best;
     }
 
-    private static bool IsCrossShipNonTrade(ResourceTransferJob job) =>
-        job.TradeType == TradeType.None && job.Source?.Ship != null && job.Sink?.Ship != null && job.Source.Ship != job.Sink.Ship;
-
-    private int EffectivePickUp(ResourceManager rm, IResourceSource s)
+    private int EffectivePickUp(IResourceSource s)
     {
-        int vanilla = rm.GetAnticipatedPickUp(s, MPValueType.Confirmed);
+        int vanilla = VanillaAnticipatedPickUp(s);
         SimRoot? sim = _ship.Sim;
         if (sim == null || !ResourceTransferJob.s_sourceTransferJobs.TryGetValue(s, out List<ResourceTransferJob>? jobs))
         {
@@ -99,7 +313,7 @@ internal sealed class PartRoom : IRoom
                 bool countsForShip = job.Ship != null && !job.Ship.IsEnemiesWith(_ship);
                 delta += TransferReservation.ManualPickUpDelta(
                     job.IsManual,
-                    IsCrossShipNonTrade(job),
+                    job.TradeType == TradeType.None,
                     job.Sim == sim,
                     countsForShip,
                     job.ResourcesRequested.Confirmed,
@@ -114,38 +328,108 @@ internal sealed class PartRoom : IRoom
 
     public bool Take(int type) => FindSource(type, null)?.SubtractResources(1) == 1;
 
-    /// <summary>Vanilla GetAllAvailableResourceSinks gates; best = vanilla-compatible before fallback, then highest sort priority, then most room.</summary>
+    /// <summary>Vanilla GetAllAvailableResourceSinks gates; best = vanilla-compatible before fallback, then highest sort priority, then most room, then ordinal SerialID / (y, x).</summary>
     private IResourceSink? BestSink(int type)
     {
         ID<ResourceRules> id = Ids[type];
-        ResourceManager rm = _ship.Resources;
         SimRoot? sim = _ship.Sim;
-        IResourceSink? best = null;
-        bool bestFallback = false;
-        int bestPrio = int.MinValue, bestCap = 0;
-        foreach (ResourceManager.SinkInfo si in rm._sinks)
+        var best = new BestSinkState { Prio = int.MinValue };
+
+        IReadOnlyList<PartComponent> components = _part.Components;
+        for (int i = 0; i < components.Count; i++)
         {
-            IResourceSink k = si.Sink;
-            if (k.Part != _part || !IsEndpoint(k) || !k.CanReceive)
+            PartComponent c = components[i];
+            if (c is TypedResourceGrid trg)
             {
-                continue;
+                if (trg.ResourceType != id || trg.Consumer is not TypedResourceGridConsumer consumer
+                    || !IsConsumerEligible(consumer) || IsWrappedStorage(components, trg))
+                {
+                    continue;
+                }
+                string key = trg.Rules.SerialID;
+                int h = trg.GridHeight, w = trg.GridWidth;
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        TypedResourceGrid.ResourceTile tile = trg[x, y];
+                        if (tile.MaxResources > 0)
+                        {
+                            ConsiderSink(tile, id, sim, key, y, x, ref best);
+                        }
+                    }
+                }
             }
-            int vanillaDelivery = rm.GetAnticipatedDelivery(k, MPValueType.Confirmed);
-            if (!TryEffectiveDelivery(k, id, sim, vanillaDelivery, out int effectiveDelivery, out bool isFallback))
+            else if (c.GetType() == typeof(ResourceStorage))
             {
-                continue;
+                var rs = (ResourceStorage)c;
+                if (rs.ResourceType == id && IsConsumerEligible(rs.Consumer) && !IsWrappedStorage(components, rs))
+                {
+                    ConsiderSink(rs, id, sim, rs.Rules.SerialID, 0, 0, ref best);
+                }
             }
-            int cap = k.GetRemainingCapacity(id, false) - effectiveDelivery;
-            int prio = k.GetSortPriority(false, MPValueType.Confirmed);
-            if (TransferReservation.IsBetterSink(best != null, bestFallback, bestPrio, bestCap, isFallback, prio, cap))
+            else if (c is FlexResourceGrid frg)
             {
-                best = k;
-                bestFallback = isFallback;
-                bestPrio = prio;
-                bestCap = cap;
+                if (!frg.IsOperational)
+                {
+                    continue;
+                }
+                string key = frg.Rules.SerialID;
+                int h = frg.GridHeight, w = frg.GridWidth;
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        ConsiderSink(frg[x, y], id, sim, key, y, x, ref best);
+                    }
+                }
             }
         }
-        return best;
+
+        List<ResourceManager.SinkInfo> sinks = _ship.Resources._sinks;
+        for (int i = 0; i < sinks.Count; i++)
+        {
+            IResourceSink k = sinks[i].Sink;
+            if (k.Part != _part || !IsEndpoint(k) || IsDirectSink(components, k))
+            {
+                continue;
+            }
+            (string key, int y, int x) = EndpointOrder(k);
+            ConsiderSink(k, id, sim, key, y, x, ref best);
+        }
+        return best.Sink;
+    }
+
+    private static void ConsiderSink(
+        IResourceSink k,
+        ID<ResourceRules> id,
+        SimRoot? sim,
+        string key,
+        int y,
+        int x,
+        ref BestSinkState best)
+    {
+        if (!k.CanReceive)
+        {
+            return;
+        }
+        int vanillaDelivery = VanillaAnticipatedDelivery(k);
+        if (!TryEffectiveDelivery(k, id, sim, vanillaDelivery, out int effectiveDelivery, out bool isFallback))
+        {
+            return;
+        }
+        int cap = k.GetRemainingCapacity(id, false) - effectiveDelivery;
+        int prio = k.GetSortPriority(false, MPValueType.Confirmed);
+        if (TransferReservation.IsBetterSink(best.Sink != null, best.Fallback, best.Prio, best.Cap, isFallback, prio, cap, best.Key, best.Y, best.X, key, y, x))
+        {
+            best.Sink = k;
+            best.Fallback = isFallback;
+            best.Prio = prio;
+            best.Cap = cap;
+            best.Key = key;
+            best.Y = y;
+            best.X = x;
+        }
     }
 
     private static bool TryEffectiveDelivery(IResourceSink k, ID<ResourceRules> id, SimRoot? sim, int vanillaDelivery, out int effectiveDelivery, out bool isFallback)
@@ -187,19 +471,19 @@ internal sealed class PartRoom : IRoom
                 ResourceTransferJob job = jobs[i];
                 bool inSim = job.Sim == sim;
                 bool isManual = job.IsManual;
-                bool isCrossShipNonTrade = IsCrossShipNonTrade(job);
+                bool isNonTrade = job.TradeType == TradeType.None;
                 int requested = job.ResourcesRequested.Confirmed;
                 int anticipated = job.AnticipatedDelivery;
-                if (emptyFlex && TransferReservation.KeepsDeliveryReservation(isManual, isCrossShipNonTrade, inSim, requested, anticipated) && job.ResourceType != id)
+                if (emptyFlex && TransferReservation.KeepsDeliveryReservation(isManual, isNonTrade, inSim, requested, anticipated) && job.ResourceType != id)
                 {
                     return false;
                 }
-                delta += TransferReservation.ManualDeliveryDelta(isManual, isCrossShipNonTrade, inSim, requested, anticipated);
+                delta += TransferReservation.ManualDeliveryDelta(isManual, isNonTrade, inSim, requested, anticipated);
             }
         }
         if (emptyFlex)
         {
-            // PreferredResourceType and kept reservations already matched id; any remaining type mismatch is solely an unassigned cross-ship manual transfer.
+            // PreferredResourceType and kept reservations already matched id; any remaining type mismatch is solely an unassigned non-trade manual transfer.
             ID<ResourceRules> t = k.GetResourceType(MPValueType.Confirmed);
             isFallback = t != default && t != id;
         }

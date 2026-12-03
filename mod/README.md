@@ -1,4 +1,4 @@
-# Crewless Logistics 0.6.2
+# Crewless Logistics 0.6.3
 
 Cosmoteer mod for game 0.30.5. `CrewlessLogistics.Belts.dll` (loaded by Yet Another Mod Loader, Workshop 3577650065) injects **Electrical Network** switches and sockets into powered parts at game load while the native network moves batteries, and also runs conveyor belts. Install Yet Another Mod Loader via its `Installer.bat`, trust the library (DLL) when asked, and restart the game (after updates, restart; if asked to trust the library again, confirm and restart once more). Without the loader/DLL, cables and belts appear as parts, but devices get no Electrical Network switch/sockets and belts are plain floor.
 

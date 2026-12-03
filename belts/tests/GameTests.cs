@@ -57,16 +57,38 @@ public class GameTests
         Type rmType = game.GetType("Cosmoteer.Ships.Resources.ResourceManager", true)!;
         Type perShipCountType = rmType.GetNestedType("PerShipCount", Any)!;
         Type partType = game.GetType("Cosmoteer.Ships.Parts.Part", true)!;
+        Type partRulesType = game.GetType("Cosmoteer.Ships.Parts.PartRules", true)!;
         Type consumerType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceConsumer", true)!;
+        Type consumerRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceConsumerRules", true)!;
+        Type trgConsumerType = game.GetType("Cosmoteer.Ships.Parts.Resources.TypedResourceGridConsumer", true)!;
+        Type trgConsumerRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.TypedResourceGridConsumerRules", true)!;
+        Type storageType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorage", true)!;
+        Type storageRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorageRules", true)!;
+        Type multiStorageType = game.GetType("Cosmoteer.Ships.Parts.Resources.MultiResourceStorage", true)!;
+        Type multiStorageRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.MultiResourceStorageRules", true)!;
+        Type proxyType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorageProxy", true)!;
+        Type proxyRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorageProxyRules", true)!;
         Type trgType = game.GetType("Cosmoteer.Ships.Parts.Resources.TypedResourceGrid", true)!;
         Type trgRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.TypedResourceGridRules", true)!;
         Type trgTileType = trgType.GetNestedType("ResourceTile", Any)!;
         Type frgType = game.GetType("Cosmoteer.Ships.Parts.Resources.FlexResourceGrid", true)!;
         Type frgRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.FlexResourceGridRules", true)!;
         Type frgTileType = frgType.GetNestedType("ResourceTile", Any)!;
+        Type nuggetType = game.GetType("Cosmoteer.Resources.Nugget", true)!;
         Type sinkIface = game.GetType("Cosmoteer.Ships.Resources.IResourceSink", true)!;
         Type jobType = game.GetType("Cosmoteer.Ships.Crew.Jobs.ResourceTransferJob", true)!;
         Type commandIdType = game.GetType("Cosmoteer.Ships.Commands.CommandID", true)!;
+
+        FieldInfo partComponentsField = partType.GetField("_components", Any)!;
+        FieldInfo trgGridField = trgType.GetField("_grid", Any)!;
+        FieldInfo frgGridField = frgType.GetField("_grid", Any)!;
+
+        static void SetGridCell(object grid, int x, int y, object value)
+        {
+            Type t = grid.GetType();
+            int width = (int)t.GetField("_width", Any)!.GetValue(grid)!;
+            ((Array)t.GetField("_array", Any)!.GetValue(grid)!).SetValue(value, y * width + x);
+        }
 
         MethodInfo canAccept = partRoomType.GetMethod("CanAccept", Any)!;
         MethodInfo put = partRoomType.GetMethod("Put", Any)!;
@@ -83,6 +105,7 @@ public class GameTests
         MethodInfo sinkGetResourceType = sinkIface.GetMethod("GetResourceType", Any)!;
         MethodInfo sinkGetSortPriority = sinkIface.GetMethod("GetSortPriority", Any)!;
         MethodInfo perShipAddCount = perShipCountType.GetMethod("AddCount", Any)!;
+        MethodInfo addAnticipatedSource = storageType.BaseType!.GetMethod("AddAnticipatedResourceSource", Any)!;
 
         object sinkJobsTable = jobType.GetField("s_sinkTransferJobs", Any)!.GetValue(null)!;
         object sourceJobsTable = jobType.GetField("s_sourceTransferJobs", Any)!.GetValue(null)!;
@@ -191,16 +214,48 @@ public class GameTests
                 return ship;
             }
 
+            object defaultPartRules = RuntimeHelpers.GetUninitializedObject(partRulesType);
             object MakePart(object ship)
             {
                 object part = RuntimeHelpers.GetUninitializedObject(partType);
                 SetField(part, "p_ship", ship);
+                SetField(part, "<Rules>k__BackingField", defaultPartRules);
+                partComponentsField.SetValue(part, Activator.CreateInstance(partComponentsField.FieldType));
                 return part;
             }
 
-            object MakeTypedTile(object part, object resId, int initialResources, bool isConsumer, bool supplies)
+            void AddComponent(object part, object component) => ((IList)partComponentsField.GetValue(part)!).Add(component);
+
+            int nextSerialSeq = 1;
+            string NextSerialId(string prefix) => $"{prefix}{nextSerialSeq++:D4}";
+
+            object MakeConsumer(bool isOperational = true, bool allowNonOp = false, bool isConsumptionEnabled = true, bool isGridConsumer = false)
+            {
+                object cRules = RuntimeHelpers.GetUninitializedObject(isGridConsumer ? trgConsumerRulesType : consumerRulesType);
+                SetField(cRules, "AllowNonOperationalMinPriorityDelivery", allowNonOp);
+                object consumer = RuntimeHelpers.GetUninitializedObject(isGridConsumer ? trgConsumerType : consumerType);
+                SetField(consumer, "<Rules>k__BackingField", cRules);
+                SetField(consumer, "<IsOperational>k__BackingField", isOperational);
+                SetField(consumer, "<IsConsumptionEnabled>k__BackingField", Activator.CreateInstance(mpBoolType, new object[] { isConsumptionEnabled }));
+                return consumer;
+            }
+
+            object MakeTypedTile(
+                object part,
+                object resId,
+                int initialResources,
+                bool isConsumer,
+                bool supplies,
+                bool consumerOperational = true,
+                bool consumerAllowNonOp = false,
+                bool consumerEnabled = true,
+                bool autoSupplyEnabled = true,
+                object? suppliesToggle = null,
+                bool useGridConsumer = true,
+                string? serialId = null)
             {
                 object trgRules = RuntimeHelpers.GetUninitializedObject(trgRulesType);
+                SetField(trgRules, "<SerialID>k__BackingField", serialId ?? NextSerialId("Trg"));
                 SetField(trgRules, "ResourceType", resId);
                 SetField(trgRules, "SuppliesResources", supplies);
                 SetField(trgRules, "ToggleOnResources", 1);
@@ -208,37 +263,122 @@ public class GameTests
                 object trg = RuntimeHelpers.GetUninitializedObject(trgType);
                 SetField(trg, "<Part>k__BackingField", part);
                 SetField(trg, "<Rules>k__BackingField", trgRules);
-                SetField(trg, "<IsAutomaticSupplyEnabled>k__BackingField", Activator.CreateInstance(mpBoolType, new object[] { true }));
+                SetField(trg, "<IsAutomaticSupplyEnabled>k__BackingField", Activator.CreateInstance(mpBoolType, new object[] { autoSupplyEnabled }));
+                SetField(trg, "_suppliesResourcesToggle", suppliesToggle);
                 SetField(trg, "_total", initialResources);
                 if (isConsumer)
                 {
-                    SetField(trg, "<Consumer>k__BackingField", RuntimeHelpers.GetUninitializedObject(consumerType));
+                    SetField(trg, "<Consumer>k__BackingField", MakeConsumer(consumerOperational, consumerAllowNonOp, consumerEnabled, isGridConsumer: useGridConsumer));
                 }
 
                 object tile = RuntimeHelpers.GetUninitializedObject(trgTileType);
                 SetField(tile, "<Grid>k__BackingField", trg);
                 SetField(tile, "<Resources>k__BackingField", initialResources);
+
+                object grid = Activator.CreateInstance(trgGridField.FieldType, 1, 1)!;
+                SetGridCell(grid, 0, 0, tile);
+                trgGridField.SetValue(trg, grid);
+                AddComponent(part, trg);
                 return tile;
             }
 
-            object MakeFlexGrid(object part)
+            object MakeStorage(
+                object part,
+                object resId,
+                int initialResources,
+                int maxResources,
+                bool isConsumer,
+                bool supplies,
+                bool consumerOperational = true,
+                bool consumerEnabled = true,
+                bool autoSupplyEnabled = true,
+                string? serialId = null)
+            {
+                object sRules = RuntimeHelpers.GetUninitializedObject(storageRulesType);
+                SetField(sRules, "<SerialID>k__BackingField", serialId ?? NextSerialId("Storage"));
+                SetField(sRules, "ResourceType", resId);
+                SetField(sRules, "MaxResources", maxResources);
+                SetField(sRules, "SuppliesResources", supplies);
+                SetField(sRules, "ToggleOnResources", 1);
+
+                object storage = RuntimeHelpers.GetUninitializedObject(storageType);
+                SetField(storage, "<Part>k__BackingField", part);
+                SetField(storage, "<Rules>k__BackingField", sRules);
+                SetField(storage, "<Resources>k__BackingField", initialResources);
+                SetField(storage, "<IsAutomaticSupplyEnabled>k__BackingField", Activator.CreateInstance(mpBoolType, new object[] { autoSupplyEnabled }));
+                if (isConsumer)
+                {
+                    SetField(storage, "<Consumer>k__BackingField", MakeConsumer(consumerOperational, allowNonOp: false, consumerEnabled));
+                }
+                AddComponent(part, storage);
+                return storage;
+            }
+
+            object MakeMultiStorage(object part, object resId, object[] innerStorages, bool isConsumer, bool supplies, string? serialId = null)
+            {
+                object mRules = RuntimeHelpers.GetUninitializedObject(multiStorageRulesType);
+                SetField(mRules, "<SerialID>k__BackingField", serialId ?? NextSerialId("Multi"));
+                SetField(mRules, "ResourceType", resId);
+                SetField(mRules, "SuppliesResources", supplies);
+                SetField(mRules, "ToggleOnResources", 1);
+                SetField(mRules, "LimitMaxResources", int.MaxValue);
+
+                object multi = RuntimeHelpers.GetUninitializedObject(multiStorageType);
+                SetField(multi, "<Part>k__BackingField", part);
+                SetField(multi, "<Rules>k__BackingField", mRules);
+                SetField(multi, "<IsAutomaticSupplyEnabled>k__BackingField", Activator.CreateInstance(mpBoolType, new object[] { true }));
+                FieldInfo storagesField = multiStorageType.GetField("_storages", Any)!;
+                IList list = (IList)Activator.CreateInstance(storagesField.FieldType)!;
+                foreach (object s in innerStorages)
+                {
+                    list.Add(s);
+                }
+                storagesField.SetValue(multi, list);
+                if (isConsumer)
+                {
+                    SetField(multi, "<Consumer>k__BackingField", MakeConsumer(isOperational: true, allowNonOp: false, isConsumptionEnabled: true));
+                }
+                AddComponent(part, multi);
+                return multi;
+            }
+
+            object MakeToggle(bool isOn)
+            {
+                object toggle = RuntimeHelpers.GetUninitializedObject(storageType);
+                SetField(toggle, "<IsToggleOn>k__BackingField", isOn);
+                return toggle;
+            }
+
+            object MakeFlexGrid(object part, int width, int height, bool isOperational = true, string? serialId = null)
             {
                 object frgRules = RuntimeHelpers.GetUninitializedObject(frgRulesType);
+                SetField(frgRules, "<SerialID>k__BackingField", serialId ?? NextSerialId("Flex"));
                 object frg = RuntimeHelpers.GetUninitializedObject(frgType);
                 SetField(frg, "<Part>k__BackingField", part);
                 SetField(frg, "<Rules>k__BackingField", frgRules);
-                SetField(frg, "<IsOperational>k__BackingField", true);
+                SetField(frg, "<IsOperational>k__BackingField", isOperational);
                 FieldInfo totalsField = frgType.GetField("_totals", Any)!;
                 totalsField.SetValue(frg, Activator.CreateInstance(totalsField.FieldType));
+                frgGridField.SetValue(frg, Activator.CreateInstance(frgGridField.FieldType, width, height));
+                AddComponent(part, frg);
                 return frg;
             }
 
-            object MakeFlexTile(object rm, object frg)
+            object MakeFlexTile(object? rm, object frg, int x, int y, object? initialResId = null, int initialResources = 0)
             {
                 object tile = RuntimeHelpers.GetUninitializedObject(frgTileType);
                 SetField(tile, "<Grid>k__BackingField", frg);
-                registerSink.Invoke(rm, new[] { tile });
-                SetField(tile, "_isSinkRegistered", true);
+                if (initialResources > 0 && initialResId != null)
+                {
+                    SetField(tile, "<Resources>k__BackingField", initialResources);
+                    SetField(tile, "<ResourceType>k__BackingField", initialResId);
+                }
+                SetGridCell(frgGridField.GetValue(frg)!, x, y, tile);
+                if (rm != null)
+                {
+                    registerSink.Invoke(rm, new[] { tile });
+                    SetField(tile, "_isSinkRegistered", true);
+                }
                 return tile;
             }
 
@@ -309,7 +449,7 @@ public class GameTests
             Assert.True((bool)put.Invoke(room1, new object[] { ironIdx })!);
             Assert.Equal(2, TileResources(factoryTile1));
 
-            // 2. Same-ship manual move (Source.Ship == Sink.Ship) on factory input stays reserved.
+            // 2. Same-ship manual move (Source.Ship == Sink.Ship): 0-crew is bypassed (S4a), assigned crew stays reserved.
             object part2 = MakePart(shipA);
             object localSrc2 = MakeTypedTile(MakePart(shipA), ironId, MaxStack, isConsumer: false, supplies: true);
             object factoryTile2 = MakeTypedTile(part2, ironId, initialResources: 1, isConsumer: true, supplies: false);
@@ -317,7 +457,17 @@ public class GameTests
             object job2 = MakeManualJob(shipA, localSrc2, factoryTile2, ironId, requested: rem1, anticipatedDelivery: 0, anticipatedPickUp: 0);
             SetSinkManualReservation(factoryTile2, ironId, rem1, job2);
             object room2 = partRoomCtor.Invoke(new[] { part2, shipA });
-            Assert.False((bool)canAccept.Invoke(room2, new object[] { ironIdx })!);
+            Assert.True((bool)canAccept.Invoke(room2, new object[] { ironIdx })!);
+            Assert.True((bool)put.Invoke(room2, new object[] { ironIdx })!);
+            Assert.Equal(2, TileResources(factoryTile2));
+
+            object part2b = MakePart(shipA);
+            object factoryTile2b = MakeTypedTile(part2b, ironId, initialResources: 1, isConsumer: true, supplies: false);
+            registerSink.Invoke(rmA, new[] { factoryTile2b });
+            object job2b = MakeManualJob(shipA, localSrc2, factoryTile2b, ironId, requested: rem1, anticipatedDelivery: rem1, anticipatedPickUp: rem1);
+            SetSinkManualReservation(factoryTile2b, ironId, rem1, job2b);
+            object room2b = partRoomCtor.Invoke(new[] { part2b, shipA });
+            Assert.False((bool)canAccept.Invoke(room2b, new object[] { ironIdx })!);
 
             // 3. Cross-ship manual transfer with active crew (job.AnticipatedDelivery == remainingCap) stays reserved.
             object part3 = MakePart(shipA);
@@ -328,13 +478,25 @@ public class GameTests
             object room3 = partRoomCtor.Invoke(new[] { part3, shipA });
             Assert.False((bool)canAccept.Invoke(room3, new object[] { ironIdx })!);
 
+            // 3b. Nugget (Source.Ship == null) manual transfer with 0 crew is bypassed (S3); active crew stays reserved.
+            object nuggetSrc = RuntimeHelpers.GetUninitializedObject(nuggetType);
+            object part3b = MakePart(shipA);
+            object factoryTile3b = MakeTypedTile(part3b, ironId, initialResources: 1, isConsumer: true, supplies: false);
+            registerSink.Invoke(rmA, new[] { factoryTile3b });
+            object job3b = MakeManualJob(shipA, nuggetSrc, factoryTile3b, ironId, requested: rem1, anticipatedDelivery: 0, anticipatedPickUp: 0);
+            SetSinkManualReservation(factoryTile3b, ironId, rem1, job3b);
+            object room3b = partRoomCtor.Invoke(new[] { part3b, shipA });
+            Assert.True((bool)canAccept.Invoke(room3b, new object[] { ironIdx })!);
+            Assert.True((bool)put.Invoke(room3b, new object[] { ironIdx })!);
+            Assert.Equal(2, TileResources(factoryTile3b));
+
             // 4. Cargo bay with two empty FlexResourceGrid.ResourceTiles:
             // Tile A reserved by unassigned cross-ship manual transfer for iron (registered first with higher vanilla priority),
             // Tile B completely free. Put(steel) picks Tile B first, then falls back to Tile A once Tile B is full.
             object cargoPart = MakePart(shipA);
-            object cargoGrid = MakeFlexGrid(cargoPart);
-            object tileA = MakeFlexTile(rmA, cargoGrid);
-            object tileB = MakeFlexTile(rmA, cargoGrid);
+            object cargoGrid = MakeFlexGrid(cargoPart, width: 2, height: 1);
+            object tileA = MakeFlexTile(rmA, cargoGrid, 0, 0);
+            object tileB = MakeFlexTile(rmA, cargoGrid, 1, 0);
             object job4 = MakeManualJob(shipA, remoteSrc, tileA, ironId, requested: MaxStack, anticipatedDelivery: 0, anticipatedPickUp: 0);
             SetSinkManualReservation(tileA, ironId, MaxStack, job4, updateFlexTile: true);
             Assert.True((int)sinkGetSortPriority.Invoke(tileA, new[] { false, confirmed })! > 0);
@@ -368,7 +530,7 @@ public class GameTests
             Assert.True((bool)take.Invoke(srcRoomA, new object[] { ironIdx })!);
             Assert.Equal(2, TileResources(srcTileA));
 
-            // 5b. Same-ship manual pickup (Source.Ship == Sink.Ship) -> FindSupply returns -1.
+            // 5b. Same-ship manual pickup (Source.Ship == Sink.Ship): 0-crew is bypassed (S4a), active crew stays reserved.
             object srcPartB = MakePart(shipA);
             object srcTileB = MakeTypedTile(srcPartB, ironId, initialResources: 3, isConsumer: false, supplies: true);
             registerSource.Invoke(rmA, new[] { srcTileB });
@@ -376,7 +538,17 @@ public class GameTests
             object pickJobB = MakeManualJob(shipA, srcTileB, localSinkB, ironId, requested: 3, anticipatedDelivery: 0, anticipatedPickUp: 0);
             SetSourceManualReservation(srcTileB, shipA, 3, pickJobB);
             object srcRoomB = partRoomCtor.Invoke(new[] { srcPartB, shipA });
-            Assert.Equal(-1, (int)findSupply.Invoke(srcRoomB, new object?[] { -1, null })!);
+            Assert.Equal(ironIdx, (int)findSupply.Invoke(srcRoomB, new object?[] { -1, null })!);
+            Assert.True((bool)take.Invoke(srcRoomB, new object[] { ironIdx })!);
+            Assert.Equal(2, TileResources(srcTileB));
+
+            object srcPartB2 = MakePart(shipA);
+            object srcTileB2 = MakeTypedTile(srcPartB2, ironId, initialResources: 3, isConsumer: false, supplies: true);
+            registerSource.Invoke(rmA, new[] { srcTileB2 });
+            object pickJobB2 = MakeManualJob(shipA, srcTileB2, localSinkB, ironId, requested: 3, anticipatedDelivery: 3, anticipatedPickUp: 3);
+            SetSourceManualReservation(srcTileB2, shipA, 3, pickJobB2);
+            object srcRoomB2 = partRoomCtor.Invoke(new[] { srcPartB2, shipA });
+            Assert.Equal(-1, (int)findSupply.Invoke(srcRoomB2, new object?[] { -1, null })!);
 
             // 5c. Cross-ship manual pickup with active crew (job.AnticipatedPickUp == src.Resources) -> FindSupply returns -1.
             object srcPartC = MakePart(shipA);
@@ -386,6 +558,198 @@ public class GameTests
             SetSourceManualReservation(srcTileC, shipB, 3, pickJobC);
             object srcRoomC = partRoomCtor.Invoke(new[] { srcPartC, shipA });
             Assert.Equal(-1, (int)findSupply.Invoke(srcRoomC, new object?[] { -1, null })!);
+
+            // 6. Physical port discovery on fresh ship with EMPTY rm._sinks and EMPTY rm._sources (S4b).
+            object shipC = MakeShip(0);
+            object rmC = shipType.GetProperty("Resources", Any)!.GetValue(shipC)!;
+            IList rmCSinks = (IList)rmType.GetField("_sinks", Any)!.GetValue(rmC)!;
+            IList rmCSources = (IList)rmType.GetField("_sources", Any)!.GetValue(rmC)!;
+            Assert.Empty(rmCSinks);
+            Assert.Empty(rmCSources);
+
+            // 6a. TypedResourceGrid input with IsConsumptionEnabled == false, not in rm._sinks -> CanAccept & Put succeed.
+            object part6a = MakePart(shipC);
+            object tile6a = MakeTypedTile(part6a, ironId, initialResources: 1, isConsumer: true, supplies: false, consumerOperational: true, consumerEnabled: false);
+            object room6a = partRoomCtor.Invoke(new[] { part6a, shipC });
+            Assert.True((bool)canAccept.Invoke(room6a, new object[] { ironIdx })!);
+            Assert.True((bool)put.Invoke(room6a, new object[] { ironIdx })!);
+            Assert.Equal(2, TileResources(tile6a));
+
+            // 6b. TypedResourceGrid output with IsAutomaticSupplyEnabled == false, not in rm._sources -> FindSupply & Take succeed.
+            object part6b = MakePart(shipC);
+            object tile6b = MakeTypedTile(part6b, ironId, initialResources: 3, isConsumer: false, supplies: true, autoSupplyEnabled: false);
+            object room6b = partRoomCtor.Invoke(new[] { part6b, shipC });
+            Assert.Equal(ironIdx, (int)findSupply.Invoke(room6b, new object?[] { -1, null })!);
+            Assert.True((bool)take.Invoke(room6b, new object[] { ironIdx })!);
+            Assert.Equal(2, TileResources(tile6b));
+
+            // 6c. TypedResourceGrid output with SuppliesResourcesToggle OFF -> FindSupply returns -1.
+            object part6c = MakePart(shipC);
+            MakeTypedTile(part6c, ironId, initialResources: 3, isConsumer: false, supplies: true, suppliesToggle: MakeToggle(isOn: false));
+            object room6c = partRoomCtor.Invoke(new[] { part6c, shipC });
+            Assert.Equal(-1, (int)findSupply.Invoke(room6c, new object?[] { -1, null })!);
+
+            // 6d. TypedResourceGrid input with IsOperational == false && AllowNonOperationalMinPriorityDelivery == false -> CanAccept false;
+            // with AllowNonOperationalMinPriorityDelivery == true -> CanAccept true.
+            object part6d = MakePart(shipC);
+            MakeTypedTile(part6d, ironId, initialResources: 1, isConsumer: true, supplies: false, consumerOperational: false, consumerAllowNonOp: false, consumerEnabled: false);
+            object room6d = partRoomCtor.Invoke(new[] { part6d, shipC });
+            Assert.False((bool)canAccept.Invoke(room6d, new object[] { ironIdx })!);
+
+            object part6d2 = MakePart(shipC);
+            MakeTypedTile(part6d2, ironId, initialResources: 1, isConsumer: true, supplies: false, consumerOperational: false, consumerAllowNonOp: true, consumerEnabled: false);
+            object room6d2 = partRoomCtor.Invoke(new[] { part6d2, shipC });
+            Assert.True((bool)canAccept.Invoke(room6d2, new object[] { ironIdx })!);
+
+            // 6e. Direct ResourceStorage with crew toggles disabled and empty rm registries -> Put & Take succeed.
+            object part6e = MakePart(shipC);
+            object storage6e = MakeStorage(part6e, ironId, initialResources: 2, maxResources: MaxStack, isConsumer: true, supplies: true, consumerEnabled: false, autoSupplyEnabled: false);
+            object room6e = partRoomCtor.Invoke(new[] { part6e, shipC });
+            Assert.True((bool)canAccept.Invoke(room6e, new object[] { ironIdx })!);
+            Assert.True((bool)put.Invoke(room6e, new object[] { ironIdx })!);
+            Assert.Equal(3, TileResources(storage6e));
+            Assert.Equal(ironIdx, (int)findSupply.Invoke(room6e, new object?[] { -1, null })!);
+            Assert.True((bool)take.Invoke(room6e, new object[] { ironIdx })!);
+            Assert.Equal(2, TileResources(storage6e));
+
+            // 6f. FlexResourceGrid operational, empty rm._sinks / rm._sources -> Put & Take succeed; non-operational -> false / -1.
+            Assert.Empty(rmCSinks);
+            Assert.Empty(rmCSources);
+            object part6fPut = MakePart(shipC);
+            object grid6fPut = MakeFlexGrid(part6fPut, width: 1, height: 1, isOperational: true);
+            object tile6fPut = MakeFlexTile(rm: null, grid6fPut, 0, 0);
+            object room6fPut = partRoomCtor.Invoke(new[] { part6fPut, shipC });
+            Assert.True((bool)canAccept.Invoke(room6fPut, new object[] { steelIdx })!);
+            Assert.True((bool)put.Invoke(room6fPut, new object[] { steelIdx })!);
+            Assert.Equal(1, TileResources(tile6fPut));
+
+            object shipD = MakeShip(0);
+            object rmD = shipType.GetProperty("Resources", Any)!.GetValue(shipD)!;
+            Assert.Empty((IList)rmType.GetField("_sinks", Any)!.GetValue(rmD)!);
+            Assert.Empty((IList)rmType.GetField("_sources", Any)!.GetValue(rmD)!);
+            object part6fTake = MakePart(shipD);
+            object grid6fTake = MakeFlexGrid(part6fTake, width: 1, height: 1, isOperational: true);
+            object tile6fTake = MakeFlexTile(rm: null, grid6fTake, 0, 0, initialResId: steelId, initialResources: 2);
+            object room6fTake = partRoomCtor.Invoke(new[] { part6fTake, shipD });
+            Assert.Equal(steelIdx, (int)findSupply.Invoke(room6fTake, new object?[] { -1, null })!);
+            Assert.True((bool)take.Invoke(room6fTake, new object[] { steelIdx })!);
+            Assert.Equal(1, TileResources(tile6fTake));
+
+            object part6fOff = MakePart(shipD);
+            object grid6fOff = MakeFlexGrid(part6fOff, width: 1, height: 1, isOperational: false);
+            MakeFlexTile(rm: null, grid6fOff, 0, 0, initialResId: steelId, initialResources: 2);
+            object room6fOff = partRoomCtor.Invoke(new[] { part6fOff, shipD });
+            Assert.False((bool)canAccept.Invoke(room6fOff, new object[] { steelIdx })!);
+            Assert.Equal(-1, (int)findSupply.Invoke(room6fOff, new object?[] { -1, null })!);
+
+            // 6g. TypedResourceGrid with a plain ResourceConsumer (not TypedResourceGridConsumer) is NOT bypassed directly.
+            object part6g = MakePart(shipD);
+            object tile6g = MakeTypedTile(part6g, ironId, initialResources: 1, isConsumer: true, supplies: false, consumerOperational: true, consumerEnabled: false, useGridConsumer: false);
+            object trg6g = trgTileType.GetProperty("Grid", Any)!.GetValue(tile6g)!;
+            object room6g = partRoomCtor.Invoke(new[] { part6g, shipD });
+            Assert.False((bool)canAccept.Invoke(room6g, new object[] { ironIdx })!);
+            // When registered in rm._sinks with a full active reservation on the grid itself, tiles are still not bypassed.
+            registerSink.Invoke(rmD, new[] { trg6g });
+            object job6g = MakeManualJob(shipD, remoteSrc, trg6g, ironId, requested: rem1, anticipatedDelivery: rem1, anticipatedPickUp: rem1);
+            SetSinkManualReservation(trg6g, ironId, rem1, job6g);
+            Assert.False((bool)canAccept.Invoke(room6g, new object[] { ironIdx })!);
+
+            // 6h. ResourceStorage backing a MultiResourceStorage is NOT taken or fed directly when the wrapper holds active reservations.
+            object part6h = MakePart(shipD);
+            object inner6h = MakeStorage(part6h, ironId, initialResources: 2, maxResources: MaxStack, isConsumer: true, supplies: true, serialId: "InnerStorage");
+            object multi6h = MakeMultiStorage(part6h, ironId, new[] { inner6h }, isConsumer: true, supplies: true, serialId: "MultiWrapper");
+            registerSource.Invoke(rmD, new[] { multi6h });
+            registerSink.Invoke(rmD, new[] { multi6h });
+            object pickJob6h = MakeManualJob(shipB, multi6h, remoteSink, ironId, requested: 2, anticipatedDelivery: 2, anticipatedPickUp: 2);
+            SetSourceManualReservation(multi6h, shipB, 2, pickJob6h);
+            object delJob6h = MakeManualJob(shipD, remoteSrc, multi6h, ironId, requested: MaxStack - 2, anticipatedDelivery: MaxStack - 2, anticipatedPickUp: MaxStack - 2);
+            SetSinkManualReservation(multi6h, ironId, MaxStack - 2, delJob6h);
+            object room6h = partRoomCtor.Invoke(new[] { part6h, shipD });
+            Assert.Equal(-1, (int)findSupply.Invoke(room6h, new object?[] { -1, null })!);
+            Assert.False((bool)canAccept.Invoke(room6h, new object[] { ironIdx })!);
+            Assert.Equal(2, TileResources(inner6h));
+
+            // 6i. Reversing _part.Components order chooses the exact same source and sink deterministically by SerialID.
+            object part6iFwd = MakePart(shipD);
+            object fwdAlpha = MakeStorage(part6iFwd, ironId, initialResources: 2, maxResources: MaxStack, isConsumer: true, supplies: true, serialId: "AlphaStorage");
+            object fwdBeta = MakeStorage(part6iFwd, ironId, initialResources: 2, maxResources: MaxStack, isConsumer: true, supplies: true, serialId: "BetaStorage");
+            object room6iFwd = partRoomCtor.Invoke(new[] { part6iFwd, shipD });
+            Assert.True((bool)take.Invoke(room6iFwd, new object[] { ironIdx })!);
+            Assert.Equal(1, TileResources(fwdAlpha));
+            Assert.Equal(2, TileResources(fwdBeta));
+            SetField(fwdAlpha, "<Resources>k__BackingField", 2);
+            Assert.True((bool)put.Invoke(room6iFwd, new object[] { ironIdx })!);
+            Assert.Equal(3, TileResources(fwdAlpha));
+            Assert.Equal(2, TileResources(fwdBeta));
+
+            object part6iRev = MakePart(shipD);
+            object revBeta = MakeStorage(part6iRev, ironId, initialResources: 2, maxResources: MaxStack, isConsumer: true, supplies: true, serialId: "BetaStorage");
+            object revAlpha = MakeStorage(part6iRev, ironId, initialResources: 2, maxResources: MaxStack, isConsumer: true, supplies: true, serialId: "AlphaStorage");
+            object room6iRev = partRoomCtor.Invoke(new[] { part6iRev, shipD });
+            Assert.True((bool)take.Invoke(room6iRev, new object[] { ironIdx })!);
+            Assert.Equal(1, TileResources(revAlpha));
+            Assert.Equal(2, TileResources(revBeta));
+            SetField(revAlpha, "<Resources>k__BackingField", 2);
+            Assert.True((bool)put.Invoke(room6iRev, new object[] { ironIdx })!);
+            Assert.Equal(3, TileResources(revAlpha));
+            Assert.Equal(2, TileResources(revBeta));
+
+            // 6j. cannon_large pattern: TypedResourceGrid.ResourceTile whose Grid is wrapped in MultiResourceStorage
+            // (and registered in rm._sinks) is NOT dropped by fallback; same for a ResourceTile without TypedResourceGridConsumer;
+            // while an unwrapped non-operational TypedResourceGrid is NOT re-admitted by fallback.
+            object part6j = MakePart(shipD);
+            object tile6j = MakeTypedTile(part6j, ironId, initialResources: 1, isConsumer: true, supplies: false, serialId: "AmmoStorage");
+            object trg6j = trgTileType.GetProperty("Grid", Any)!.GetValue(tile6j)!;
+            object multi6j = MakeMultiStorage(part6j, ironId, new[] { trg6j }, isConsumer: false, supplies: false, serialId: "AmmoPrereq");
+            addAnticipatedSource.Invoke(trg6j, new[] { multi6j });
+            registerSink.Invoke(rmD, new[] { tile6j });
+            object room6j = partRoomCtor.Invoke(new[] { part6j, shipD });
+            Assert.True((bool)canAccept.Invoke(room6j, new object[] { ironIdx })!);
+            Assert.True((bool)put.Invoke(room6j, new object[] { ironIdx })!);
+            Assert.Equal(2, TileResources(tile6j));
+
+            object part6jNoConsumer = MakePart(shipD);
+            object tile6jNoConsumer = MakeTypedTile(part6jNoConsumer, ironId, initialResources: 1, isConsumer: false, supplies: false, serialId: "NoConsumerGrid");
+            registerSink.Invoke(rmD, new[] { tile6jNoConsumer });
+            object room6jNoConsumer = partRoomCtor.Invoke(new[] { part6jNoConsumer, shipD });
+            Assert.True((bool)canAccept.Invoke(room6jNoConsumer, new object[] { ironIdx })!);
+            Assert.True((bool)put.Invoke(room6jNoConsumer, new object[] { ironIdx })!);
+            Assert.Equal(2, TileResources(tile6jNoConsumer));
+
+            object part6jNonOp = MakePart(shipD);
+            object tile6jNonOp = MakeTypedTile(part6jNonOp, ironId, initialResources: 1, isConsumer: true, supplies: false, consumerOperational: false, consumerAllowNonOp: false, serialId: "NonOpGrid");
+            registerSink.Invoke(rmD, new[] { tile6jNonOp });
+            object room6jNonOp = partRoomCtor.Invoke(new[] { part6jNonOp, shipD });
+            Assert.False((bool)canAccept.Invoke(room6jNonOp, new object[] { ironIdx })!);
+
+            // 6k. Cross-part ResourceStorageProxy attached via AddAnticipatedResourceSource:
+            // PartRoom on the backing part must treat the backing ResourceStorage as wrapped and NOT bypass the proxy's reservation.
+            object part6kBacking = MakePart(shipD);
+            object backing6k = MakeStorage(part6kBacking, ironId, initialResources: 2, maxResources: MaxStack, isConsumer: false, supplies: true, serialId: "BackingStorage");
+            object part6kProxy = MakePart(shipD);
+            object pRules6k = RuntimeHelpers.GetUninitializedObject(proxyRulesType);
+            SetField(pRules6k, "<SerialID>k__BackingField", "CrossPartProxy");
+            SetField(pRules6k, "ResourceType", ironId);
+            SetField(pRules6k, "SuppliesResources", true);
+            SetField(pRules6k, "ToggleOnResources", 1);
+            SetField(pRules6k, "QuantityScale", 1f);
+            SetField(pRules6k, "LimitMaxResources", int.MaxValue);
+            object proxy6k = RuntimeHelpers.GetUninitializedObject(proxyType);
+            SetField(proxy6k, "<Part>k__BackingField", part6kProxy);
+            SetField(proxy6k, "<Rules>k__BackingField", pRules6k);
+            SetField(proxy6k, "<IsAutomaticSupplyEnabled>k__BackingField", Activator.CreateInstance(mpBoolType, new object[] { true }));
+            SetField(proxy6k, "_resources", 2);
+            SetField(proxy6k, "_maxResources", MaxStack);
+            AddComponent(part6kProxy, proxy6k);
+            addAnticipatedSource.Invoke(backing6k, new[] { proxy6k });
+            registerSource.Invoke(rmD, new[] { proxy6k });
+            object pickJob6k = MakeManualJob(shipB, proxy6k, remoteSink, ironId, requested: 2, anticipatedDelivery: 2, anticipatedPickUp: 2);
+            SetSourceManualReservation(proxy6k, shipB, 2, pickJob6k);
+            object room6kBacking = partRoomCtor.Invoke(new[] { part6kBacking, shipD });
+            Assert.Equal(-1, (int)findSupply.Invoke(room6kBacking, new object?[] { -1, null })!);
+            Assert.Equal(2, TileResources(backing6k));
+            object room6kProxy = partRoomCtor.Invoke(new[] { part6kProxy, shipD });
+            Assert.Equal(-1, (int)findSupply.Invoke(room6kProxy, new object?[] { -1, null })!);
         }
         finally
         {

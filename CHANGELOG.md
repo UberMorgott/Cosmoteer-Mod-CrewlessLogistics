@@ -2,6 +2,15 @@
 
 All notable changes to Crewless Logistics (formerly Powergrid). Versions match `mod/mod.rules` `Version`.
 
+## 0.6.3 (2026-12-03)
+
+Belt manual-transfer & crew-toggle fix and multiplayer protocol bump (`ProtocolVersion` 10 -> 11). Save format is unchanged and remains compatible with `0.6.0+` saves; Cosmoteer requires matching `mod.rules` versions in multiplayer.
+
+- Extended unassigned manual-transfer reservation bypass to all non-trade manual jobs (`TradeType.None`), fixing conveyor stalls during mining nugget/salvage collection (`Source.Ship == null`) and same-ship Grab-tool moves (`Source.Ship == Sink.Ship`) while keeping active crew-assigned shares, `MinPickUp` rounding, and trade contracts reserved.
+- Switched `PartRoom` direct port discovery to live `_part.Components` (`TypedResourceGrid`, `ResourceStorage`, `FlexResourceGrid`) in deterministic `SerialID` / `(y, x)` order with wrapper fallback (`MultiResourceStorage`, `ResourceStorageProxy`, `InlineResourceConverter`), so disabling crew intake/output toggles (`IsConsumptionEnabled` / `IsAutomaticSupplyEnabled`, including Grab-tool auto-toggles) no longer stops conveyors.
+- Bumped belt simulation integrity `ProtocolVersion` from `10` to `11` (save format unchanged — compatible with `0.6.0+` saves; Cosmoteer requires matching `mod.rules` versions in multiplayer).
+- Extended `Patcher.VerifyGameFields()` fail-closed checks for the read-only `ResourceManager` / storage fields.
+
 ## 0.6.2 (2026-12-02)
 
 Belt transfer-reservation fix and multiplayer protocol bump (`ProtocolVersion` 9 -> 10). Save format is unchanged and remains compatible with `0.6.0+` saves; all multiplayer clients must run `0.6.2`.
