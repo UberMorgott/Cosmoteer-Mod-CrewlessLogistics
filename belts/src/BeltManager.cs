@@ -381,8 +381,7 @@ internal sealed class BeltManager : ShipComponent
         {
             if (_nodes[i].Kind == NodeKind.Connector)
             {
-                _nodes[i].State.Allowed = PartFlow.ForConnector(_nodeParts[i], cell => ship.Parts[cell], p => ((Part)p).IsUnderConstruction,
-                    p => PartFlow.LiveModes((Part)p));
+                _nodes[i].State.Allowed = PartFlow.ForLiveConnector(_nodeParts[i], ship);
             }
         }
     }

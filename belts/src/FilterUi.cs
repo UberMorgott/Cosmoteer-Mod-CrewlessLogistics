@@ -133,7 +133,9 @@ internal static class FilterUi
             }
             foreach (PartUIToggle t in toggles)
             {
-                allowed.Add(t.Part is { } part && BeltState.TryGet(part, out NodeState? st) ? st.Allowed : BeltTypes.AllMask);
+                allowed.Add(t.Part is { Ship: { Parts: not null } ship } part && BeltState.KindOf(part.Rules) == NodeKind.Connector
+                    ? PartFlow.ForLiveConnector(part, ship)
+                    : BeltTypes.AllMask);
             }
             availableModes.RemoveWhere(m => !allowed.Exists(a => BeltTypes.ChoiceAllowed(a, m)));
         }

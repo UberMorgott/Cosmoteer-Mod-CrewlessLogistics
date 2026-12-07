@@ -2,6 +2,15 @@
 
 All notable changes to Crewless Logistics (formerly Powergrid). Versions match `mod/mod.rules` `Version`.
 
+## 0.6.4 (2026-12-07)
+
+Belt splitter/multi-storage & paused mode-switch fix and multiplayer protocol bump (`ProtocolVersion` 11 -> 12). Save format is unchanged and remains compatible with `0.6.0+` saves; Cosmoteer requires matching `mod.rules` versions in multiplayer.
+
+- Fixed conveyors stalling with crew intake/supply toggles off on factories with `InlineResourceConverter` input splitters (nuke, HE, EMP, mine, ammo, and modded ETT factories) and on weapons with `MultiResourceStorage` sinks (`missile_launcher` HE & Thermal, `cannon_med`, `cannon_large`, `cannon_deck`, `chaingun`).
+- Made `PartRoom` wrapper detection role-aware and transitive through passive wrappers while keeping overlapping multi-storage reservations on the safe `ResourceManager` path.
+- Fixed connector filter UI (`FilterUi.LivePrefix`) showing stale ammo types after switching a neighbour's mode (e.g. `missile_launcher` HE -> Nuke) while the game is paused, without mutating synced sim state.
+- Bumped belt simulation integrity `ProtocolVersion` from `11` to `12`.
+
 ## 0.6.3 (2026-12-03)
 
 Belt manual-transfer & crew-toggle fix and multiplayer protocol bump (`ProtocolVersion` 10 -> 11). Save format is unchanged and remains compatible with `0.6.0+` saves; Cosmoteer requires matching `mod.rules` versions in multiplayer.

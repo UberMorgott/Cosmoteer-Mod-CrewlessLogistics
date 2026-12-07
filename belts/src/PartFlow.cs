@@ -4,6 +4,7 @@ using System.Numerics;
 using Cosmoteer.Data;
 using Cosmoteer.Game;
 using Cosmoteer.Resources;
+using Cosmoteer.Ships;
 using Cosmoteer.Ships.Blueprints;
 using Cosmoteer.Ships.Parts;
 using Cosmoteer.Ships.Parts.Logic;
@@ -122,6 +123,10 @@ internal static class PartFlow
         BigInteger frontIn = at(f) is { } q && !isSite(q) && BeltState.KindOf(q.Rules) == null ? Classify(q.Rules, q.Rotation, q.FlipX, modes(q)).In : BeltTypes.AllMask;
         return BeltTypes.Allowed(any ? BeltTypes.AllMask : src, frontIn);
     }
+
+    /// <summary>Live allowed set for a connector on its ship (read-only; safe from UI without touching sim state).</summary>
+    public static BigInteger ForLiveConnector(Part part, Ship ship) =>
+        ForConnector(part, cell => ship.Parts[cell], p => ((Part)p).IsUnderConstruction, p => LiveModes((Part)p));
 
     /// <summary>A built belt/splitter/connector output at <paramref name="side"/> points into <paramref name="c"/> (sites are not in the topology).</summary>
     private static bool SideFeeds(IntVector2 c, IntVector2 side, Func<IntVector2, CommonBasePart?> at, Func<CommonBasePart, bool> isSite)

@@ -14,7 +14,7 @@ namespace CrewlessLogistics.Belts;
 
 /// <summary>
 /// A vanilla part as connector endpoint (§7): discovers direct physical storages on <c>Part.Components</c>
-/// (<c>TypedResourceGrid</c>, <c>ResourceStorage</c>, <c>FlexResourceGrid</c>) independently of crew
+/// (<c>TypedResourceGrid</c>, <c>ResourceStorage</c>, <c>MultiResourceStorage</c>, <c>FlexResourceGrid</c>) independently of crew
 /// <c>IsConsumptionEnabled</c>/<c>IsAutomaticSupplyEnabled</c> toggles, with fallback to <c>ResourceManager</c>
 /// for wrapper/custom storages. Confirmed MP values only.
 /// </summary>
@@ -65,11 +65,83 @@ internal sealed class PartRoom : IRoom
         o is TypedResourceGrid.ResourceTile or FlexResourceGrid.ResourceTile
             or (BaseResourceStorage and not BasePartNetworkResourceStorage);
 
+    private static bool IsDirectStorage(IReadOnlyList<PartComponent> components, PartComponent c, bool forSink) =>
+        c.GetType() == typeof(ResourceStorage)
+        || (c.GetType() == typeof(MultiResourceStorage) && IsDirectMultiStorage(components, (MultiResourceStorage)c, forSink));
+
+    private static bool WrapperMatchesRole(BaseResourceStorage wrapper, bool forSink) =>
+        forSink ? wrapper.Consumer != null : wrapper.Rules.SuppliesResources;
+
+    /// <summary>A MultiResourceStorage is handled directly only when every child is a plain leaf storage with no endpoint role of its own and no other wrapper.</summary>
+    private static bool IsDirectMultiStorage(IReadOnlyList<PartComponent> components, MultiResourceStorage mrs, bool forSink)
+    {
+        List<IResourceStorage>? list = mrs._storages;
+        if (list == null || list.Count == 0)
+        {
+            return false;
+        }
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i] is not BaseResourceStorage child
+                || (child.GetType() != typeof(ResourceStorage) && child.GetType() != typeof(TypedResourceGrid))
+                || WrapperMatchesRole(child, forSink)
+                || HasOtherWrapper(components, child, mrs))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>True when any wrapper component other than <paramref name="self"/> references <paramref name="storage"/> (regardless of role).</summary>
+    private static bool HasOtherWrapper(IReadOnlyList<PartComponent> components, BaseResourceStorage storage, MultiResourceStorage self)
+    {
+        List<IAnticipatedResourceSource>? aliases = storage._anticipatedResourceSources;
+        if (aliases != null)
+        {
+            for (int i = 0; i < aliases.Count; i++)
+            {
+                if (aliases[i] is MultiResourceStorage or ResourceStorageProxy or InlineResourceConverter
+                    && !ReferenceEquals(aliases[i], self))
+                {
+                    return true;
+                }
+            }
+        }
+        for (int i = 0; i < components.Count; i++)
+        {
+            PartComponent c = components[i];
+            if (ReferenceEquals(c, self))
+            {
+                continue;
+            }
+            if (c is MultiResourceStorage mrs)
+            {
+                List<IResourceStorage>? list = mrs._storages;
+                if (list != null)
+                {
+                    for (int j = 0; j < list.Count; j++)
+                    {
+                        if (ReferenceEquals(list[j], storage))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            else if (c is ResourceStorageProxy rsp && ReferenceEquals(rsp._proxy?.ProxiedComponent, storage))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>True when the direct Part.Components scan owns <paramref name="s"/> (exact partition with rm._sources fallback).</summary>
     private static bool IsDirectSource(IReadOnlyList<PartComponent> components, IResourceSource s) => s switch
     {
-        TypedResourceGrid.ResourceTile tile => !IsWrappedStorage(components, tile.Grid),
-        ResourceStorage rs when rs.GetType() == typeof(ResourceStorage) => !IsWrappedStorage(components, rs),
+        TypedResourceGrid.ResourceTile tile => !IsWrappedStorage(components, tile.Grid, forSink: false),
+        BaseResourceStorage rs when IsDirectStorage(components, rs, forSink: false) => !IsWrappedStorage(components, rs, forSink: false),
         FlexResourceGrid.ResourceTile => true,
         _ => false,
     };
@@ -77,8 +149,8 @@ internal sealed class PartRoom : IRoom
     /// <summary>True when the direct Part.Components scan owns <paramref name="k"/> (exact partition with rm._sinks fallback).</summary>
     private static bool IsDirectSink(IReadOnlyList<PartComponent> components, IResourceSink k) => k switch
     {
-        TypedResourceGrid.ResourceTile tile => tile.Grid.Consumer is TypedResourceGridConsumer && !IsWrappedStorage(components, tile.Grid),
-        ResourceStorage rs when rs.GetType() == typeof(ResourceStorage) => !IsWrappedStorage(components, rs),
+        TypedResourceGrid.ResourceTile tile => tile.Grid.Consumer is TypedResourceGridConsumer && !IsWrappedStorage(components, tile.Grid, forSink: true),
+        BaseResourceStorage rs when IsDirectStorage(components, rs, forSink: true) => !IsWrappedStorage(components, rs, forSink: true),
         FlexResourceGrid.ResourceTile => true,
         _ => false,
     };
@@ -90,15 +162,16 @@ internal sealed class PartRoom : IRoom
         _ => (((PartComponent)o).Rules.SerialID, 0, 0),
     };
 
-    /// <summary>True when a wrapper component (same-part or cross-part alias) owns <paramref name="storage"/> so direct scan must defer to the wrapper.</summary>
-    private static bool IsWrappedStorage(IReadOnlyList<PartComponent> components, BaseResourceStorage storage)
+    /// <summary>True when any direct or transitive wrapper (same-part or cross-part alias) owns <paramref name="storage"/> for <paramref name="forSink"/> so direct scan must defer.</summary>
+    private static bool IsWrappedStorage(IReadOnlyList<PartComponent> components, BaseResourceStorage storage, bool forSink, HashSet<BaseResourceStorage>? visited = null)
     {
         List<IAnticipatedResourceSource>? aliases = storage._anticipatedResourceSources;
         if (aliases != null)
         {
             for (int i = 0; i < aliases.Count; i++)
             {
-                if (aliases[i] is MultiResourceStorage or ResourceStorageProxy or InlineResourceConverter)
+                if (aliases[i] is (MultiResourceStorage or ResourceStorageProxy or InlineResourceConverter) and BaseResourceStorage wrapper
+                    && CheckWrapper(storage, wrapper, components, forSink, ref visited))
                 {
                     return true;
                 }
@@ -116,27 +189,37 @@ internal sealed class PartRoom : IRoom
                     {
                         if (ReferenceEquals(list[j], storage))
                         {
-                            return true;
+                            if (CheckWrapper(storage, mrs, components, forSink, ref visited))
+                            {
+                                return true;
+                            }
+                            break;
                         }
                     }
                 }
             }
-            else if (c is ResourceStorageProxy rsp)
+            else if (c is ResourceStorageProxy rsp && ReferenceEquals(rsp._proxy?.ProxiedComponent, storage)
+                && CheckWrapper(storage, rsp, components, forSink, ref visited))
             {
-                if (ReferenceEquals(rsp._proxy?.ProxiedComponent, storage))
-                {
-                    return true;
-                }
-            }
-            else if (c is InlineResourceConverter irc)
-            {
-                if (ReferenceEquals(irc._fromStorage, storage))
-                {
-                    return true;
-                }
+                return true;
             }
         }
         return false;
+    }
+
+    private static bool CheckWrapper(
+        BaseResourceStorage storage,
+        BaseResourceStorage wrapper,
+        IReadOnlyList<PartComponent> fallbackComponents,
+        bool forSink,
+        ref HashSet<BaseResourceStorage>? visited)
+    {
+        if (WrapperMatchesRole(wrapper, forSink))
+        {
+            return true;
+        }
+        visited ??= new HashSet<BaseResourceStorage>(ReferenceEqualityComparer.Instance) { storage };
+        return visited.Add(wrapper) && IsWrappedStorage(wrapper.Part?.Components ?? fallbackComponents, wrapper, forSink, visited);
     }
 
     private struct BestSinkState
@@ -169,7 +252,7 @@ internal sealed class PartRoom : IRoom
             PartComponent c = components[i];
             if (c is TypedResourceGrid trg)
             {
-                if (!trg.Rules.SuppliesResources || !IsSupplyToggleOn(trg) || trg.Resources <= 0 || IsWrappedStorage(components, trg))
+                if (!trg.Rules.SuppliesResources || !IsSupplyToggleOn(trg) || trg.Resources <= 0 || IsWrappedStorage(components, trg, forSink: false))
                 {
                     continue;
                 }
@@ -200,10 +283,10 @@ internal sealed class PartRoom : IRoom
                     }
                 }
             }
-            else if (c.GetType() == typeof(ResourceStorage))
+            else if (IsDirectStorage(components, c, forSink: false))
             {
-                var rs = (ResourceStorage)c;
-                if (!rs.Rules.SuppliesResources || !IsSupplyToggleOn(rs) || rs.Resources <= 0 || IsWrappedStorage(components, rs))
+                var rs = (BaseResourceStorage)c;
+                if (!rs.Rules.SuppliesResources || !IsSupplyToggleOn(rs) || rs.Resources <= 0 || IsWrappedStorage(components, rs, forSink: false))
                 {
                     continue;
                 }
@@ -342,7 +425,7 @@ internal sealed class PartRoom : IRoom
             if (c is TypedResourceGrid trg)
             {
                 if (trg.ResourceType != id || trg.Consumer is not TypedResourceGridConsumer consumer
-                    || !IsConsumerEligible(consumer) || IsWrappedStorage(components, trg))
+                    || !IsConsumerEligible(consumer) || IsWrappedStorage(components, trg, forSink: true))
                 {
                     continue;
                 }
@@ -360,10 +443,10 @@ internal sealed class PartRoom : IRoom
                     }
                 }
             }
-            else if (c.GetType() == typeof(ResourceStorage))
+            else if (IsDirectStorage(components, c, forSink: true))
             {
-                var rs = (ResourceStorage)c;
-                if (rs.ResourceType == id && IsConsumerEligible(rs.Consumer) && !IsWrappedStorage(components, rs))
+                var rs = (BaseResourceStorage)c;
+                if (rs.ResourceType == id && IsConsumerEligible(rs.Consumer) && !IsWrappedStorage(components, rs, forSink: true))
                 {
                     ConsiderSink(rs, id, sim, rs.Rules.SerialID, 0, 0, ref best);
                 }

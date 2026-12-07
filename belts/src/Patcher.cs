@@ -91,7 +91,6 @@ internal static class Patcher
         VerifyField(typeof(BaseResourceStorage), "_anticipatedResourceSources", isStatic: false, typeof(List<IAnticipatedResourceSource>));
         VerifyField(typeof(MultiResourceStorage), "_storages", isStatic: false, typeof(List<IResourceStorage>));
         VerifyField(typeof(ResourceStorageProxy), "_proxy", isStatic: false, typeof(ProxyHandler<IResourceStorage>));
-        VerifyField(typeof(InlineResourceConverter), "_fromStorage", isStatic: false, typeof(IResourceStorage));
     }
 
     private static void VerifyField(Type owner, string name, bool isStatic, Type expectedType)

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Xunit;
@@ -66,8 +67,12 @@ public class GameTests
         Type storageRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorageRules", true)!;
         Type multiStorageType = game.GetType("Cosmoteer.Ships.Parts.Resources.MultiResourceStorage", true)!;
         Type multiStorageRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.MultiResourceStorageRules", true)!;
+        Type multiStorageModeType = game.GetType("Cosmoteer.Ships.Parts.Resources.MultiResourceStorageMode", true)!;
+        Type converterType = game.GetType("Cosmoteer.Ships.Parts.Resources.InlineResourceConverter", true)!;
+        Type converterRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.InlineResourceConverterRules", true)!;
         Type proxyType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorageProxy", true)!;
         Type proxyRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorageProxyRules", true)!;
+        Type fastRandType = game.GetType("Cosmoteer.Ships.Ship", true)!.GetProperty("Rand", Any)!.PropertyType;
         Type trgType = game.GetType("Cosmoteer.Ships.Parts.Resources.TypedResourceGrid", true)!;
         Type trgRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.TypedResourceGridRules", true)!;
         Type trgTileType = trgType.GetNestedType("ResourceTile", Any)!;
@@ -152,9 +157,20 @@ public class GameTests
 
         object ironId = NewId("iron");
         object steelId = NewId("steel");
+        object uraniumId = NewId("uranium");
+        object bulletId = NewId("bullet");
+        object nukeId = NewId("missile_part_nuke");
+        object heId = NewId("missile_part_he");
+        object thermalId = NewId("missile_part_thermal");
         int ironIdx = (int)indexOf.Invoke(null, new[] { ironId })!;
         int steelIdx = (int)indexOf.Invoke(null, new[] { steelId })!;
+        int uraniumIdx = (int)indexOf.Invoke(null, new[] { uraniumId })!;
+        int bulletIdx = (int)indexOf.Invoke(null, new[] { bulletId })!;
+        int nukeIdx = (int)indexOf.Invoke(null, new[] { nukeId })!;
+        int heIdx = (int)indexOf.Invoke(null, new[] { heId })!;
+        int thermalIdx = (int)indexOf.Invoke(null, new[] { thermalId })!;
         Assert.True(ironIdx >= 0 && steelIdx >= 0 && ironIdx != steelIdx);
+        Assert.True(uraniumIdx >= 0 && bulletIdx >= 0 && nukeIdx >= 0 && heIdx >= 0 && thermalIdx >= 0);
 
         FieldInfo assetsField = gameAppType.GetField("s_assets", Any)!;
         object? prevAssets = assetsField.GetValue(null);
@@ -168,7 +184,7 @@ public class GameTests
             object rules = RuntimeHelpers.GetUninitializedObject(rulesType);
             FieldInfo rulesMapField = rulesType.GetField("_resourceRulesById", Any)!;
             IDictionary rulesMap = (IDictionary)Activator.CreateInstance(rulesMapField.FieldType)!;
-            foreach (object id in new[] { ironId, steelId })
+            foreach (object id in new[] { ironId, steelId, uraniumId, bulletId, nukeId, heId, thermalId })
             {
                 object rr = RuntimeHelpers.GetUninitializedObject(resourceRulesType);
                 SetField(rr, "ID", id);
@@ -211,6 +227,7 @@ public class GameTests
                     f.SetValue(rm, Activator.CreateInstance(f.FieldType));
                 }
                 SetField(ship, "<Resources>k__BackingField", rm);
+                SetField(ship, "<Rand>k__BackingField", Activator.CreateInstance(fastRandType, new object[] { 1UL }));
                 return ship;
             }
 
@@ -314,7 +331,18 @@ public class GameTests
                 return storage;
             }
 
-            object MakeMultiStorage(object part, object resId, object[] innerStorages, bool isConsumer, bool supplies, string? serialId = null)
+            object MakeMultiStorage(
+                object part,
+                object resId,
+                object[] innerStorages,
+                bool isConsumer,
+                bool supplies,
+                string? serialId = null,
+                bool consumerEnabled = true,
+                bool autoSupplyEnabled = true,
+                string addMode = "PrioritizeLeastEmptyCapacity",
+                string removeMode = "PrioritizeMostEmptyCapacity",
+                bool wireEvents = false)
             {
                 object mRules = RuntimeHelpers.GetUninitializedObject(multiStorageRulesType);
                 SetField(mRules, "<SerialID>k__BackingField", serialId ?? NextSerialId("Multi"));
@@ -322,24 +350,60 @@ public class GameTests
                 SetField(mRules, "SuppliesResources", supplies);
                 SetField(mRules, "ToggleOnResources", 1);
                 SetField(mRules, "LimitMaxResources", int.MaxValue);
+                SetField(mRules, "AddMode", Enum.Parse(multiStorageModeType, addMode));
+                SetField(mRules, "RemoveMode", Enum.Parse(multiStorageModeType, removeMode));
 
                 object multi = RuntimeHelpers.GetUninitializedObject(multiStorageType);
                 SetField(multi, "<Part>k__BackingField", part);
                 SetField(multi, "<Rules>k__BackingField", mRules);
-                SetField(multi, "<IsAutomaticSupplyEnabled>k__BackingField", Activator.CreateInstance(mpBoolType, new object[] { true }));
+                SetField(multi, "<IsAutomaticSupplyEnabled>k__BackingField", Activator.CreateInstance(mpBoolType, new object[] { autoSupplyEnabled }));
+                FieldInfo deltasField = multiStorageType.GetField("_cachedAnticipatedResourceDeltas", Any)!;
+                deltasField.SetValue(multi, Activator.CreateInstance(deltasField.FieldType));
                 FieldInfo storagesField = multiStorageType.GetField("_storages", Any)!;
                 IList list = (IList)Activator.CreateInstance(storagesField.FieldType)!;
+                EventInfo resChangedEv = storageType.BaseType!.GetEvent("ResourcesChanged", Any)!;
+                MethodInfo onChildChanged = multiStorageType.GetMethod("OnStorageResourcesChanged", Any)!;
+                Delegate? handler = wireEvents ? Delegate.CreateDelegate(resChangedEv.EventHandlerType!, multi, onChildChanged) : null;
                 foreach (object s in innerStorages)
                 {
                     list.Add(s);
+                    if (wireEvents)
+                    {
+                        resChangedEv.AddEventHandler(s, handler);
+                        addAnticipatedSource.Invoke(s, new[] { multi });
+                    }
                 }
                 storagesField.SetValue(multi, list);
                 if (isConsumer)
                 {
-                    SetField(multi, "<Consumer>k__BackingField", MakeConsumer(isOperational: true, allowNonOp: false, isConsumptionEnabled: true));
+                    SetField(multi, "<Consumer>k__BackingField", MakeConsumer(isOperational: true, allowNonOp: false, isConsumptionEnabled: consumerEnabled));
                 }
                 AddComponent(part, multi);
                 return multi;
+            }
+
+            object MakeConverter(object part, object resId, object fromStorage, int fromQty, int toQty, bool isConsumer = false, bool supplies = false, string? serialId = null)
+            {
+                object cRules = RuntimeHelpers.GetUninitializedObject(converterRulesType);
+                SetField(cRules, "<SerialID>k__BackingField", serialId ?? NextSerialId("Splitter"));
+                SetField(cRules, "ResourceType", resId);
+                SetField(cRules, "FromQuantity", fromQty);
+                SetField(cRules, "ToQuantity", toQty);
+                SetField(cRules, "SuppliesResources", supplies);
+                SetField(cRules, "ToggleOnResources", 1);
+
+                object conv = RuntimeHelpers.GetUninitializedObject(converterType);
+                SetField(conv, "<Part>k__BackingField", part);
+                SetField(conv, "<Rules>k__BackingField", cRules);
+                SetField(conv, "_fromStorage", fromStorage);
+                SetField(conv, "<IsAutomaticSupplyEnabled>k__BackingField", Activator.CreateInstance(mpBoolType, new object[] { true }));
+                if (isConsumer)
+                {
+                    SetField(conv, "<Consumer>k__BackingField", MakeConsumer(isOperational: true, allowNonOp: false, isConsumptionEnabled: true));
+                }
+                addAnticipatedSource.Invoke(fromStorage, new[] { conv });
+                AddComponent(part, conv);
+                return conv;
             }
 
             object MakeToggle(bool isOn)
@@ -750,6 +814,213 @@ public class GameTests
             Assert.Equal(2, TileResources(backing6k));
             object room6kProxy = partRoomCtor.Invoke(new[] { part6kProxy, shipD });
             Assert.Equal(-1, (int)findSupply.Invoke(room6kProxy, new object?[] { -1, null })!);
+
+            // 6l. Bug #1: factory_nuke (InlineResourceConverter splitters on IronStorage/UraniumStorage + MissileStorage output)
+            // + missile_launcher Nuke mode (12 missile_part_nuke) with crew intake/supply OFF and empty rm registries.
+            object shipE = MakeShip(0);
+            object rmE = shipType.GetProperty("Resources", Any)!.GetValue(shipE)!;
+            Assert.Empty((IList)rmType.GetField("_sinks", Any)!.GetValue(rmE)!);
+            Assert.Empty((IList)rmType.GetField("_sources", Any)!.GetValue(rmE)!);
+
+            object factoryNuke = MakePart(shipE);
+            object ironInTile = MakeTypedTile(factoryNuke, ironId, initialResources: 0, isConsumer: true, supplies: false, consumerEnabled: false, serialId: "IronStorage");
+            object ironInGrid = trgTileType.GetProperty("Grid", Any)!.GetValue(ironInTile)!;
+            MakeConverter(factoryNuke, ironId, ironInGrid, fromQty: 1, toQty: 20, serialId: "IronSplitter");
+            object uraniumInTile = MakeTypedTile(factoryNuke, uraniumId, initialResources: 0, isConsumer: true, supplies: false, consumerEnabled: false, serialId: "UraniumStorage");
+            object uraniumInGrid = trgTileType.GetProperty("Grid", Any)!.GetValue(uraniumInTile)!;
+            MakeConverter(factoryNuke, uraniumId, uraniumInGrid, fromQty: 1, toQty: 50, serialId: "UraniumSplitter");
+            object nukeOutTile = MakeTypedTile(factoryNuke, nukeId, initialResources: 2, isConsumer: false, supplies: true, autoSupplyEnabled: false, serialId: "MissileStorage");
+            object factoryNukeRoom = partRoomCtor.Invoke(new[] { factoryNuke, shipE });
+            Assert.True((bool)canAccept.Invoke(factoryNukeRoom, new object[] { ironIdx })!);
+            Assert.True((bool)put.Invoke(factoryNukeRoom, new object[] { ironIdx })!);
+            Assert.Equal(1, TileResources(ironInTile));
+            Assert.True((bool)canAccept.Invoke(factoryNukeRoom, new object[] { uraniumIdx })!);
+            Assert.True((bool)put.Invoke(factoryNukeRoom, new object[] { uraniumIdx })!);
+            Assert.Equal(1, TileResources(uraniumInTile));
+            Assert.Equal(nukeIdx, (int)findSupply.Invoke(factoryNukeRoom, new object?[] { -1, null })!);
+            Assert.True((bool)take.Invoke(factoryNukeRoom, new object[] { nukeIdx })!);
+            Assert.Equal(1, TileResources(nukeOutTile));
+
+            object nukeLauncher = MakePart(shipE);
+            object nukeStorage = MakeStorage(nukeLauncher, nukeId, initialResources: 0, maxResources: 12, isConsumer: true, supplies: false, consumerEnabled: false, serialId: "MissileStorage");
+            object nukeLauncherRoom = partRoomCtor.Invoke(new[] { nukeLauncher, shipE });
+            for (int n = 1; n <= 12; n++)
+            {
+                Assert.True((bool)canAccept.Invoke(nukeLauncherRoom, new object[] { nukeIdx })!);
+                Assert.True((bool)put.Invoke(nukeLauncherRoom, new object[] { nukeIdx })!);
+                Assert.Equal(n, TileResources(nukeStorage));
+            }
+            Assert.False((bool)canAccept.Invoke(nukeLauncherRoom, new object[] { nukeIdx })!);
+
+            // Modded InlineResourceConverter that owns a Consumer still suppresses its inner storage as a sink (role-aware).
+            object moddedConvPart = MakePart(shipE);
+            object moddedInnerTile = MakeTypedTile(moddedConvPart, ironId, initialResources: 1, isConsumer: true, supplies: true, consumerEnabled: false, autoSupplyEnabled: false, serialId: "ModdedInner");
+            object moddedInnerGrid = trgTileType.GetProperty("Grid", Any)!.GetValue(moddedInnerTile)!;
+            MakeConverter(moddedConvPart, ironId, moddedInnerGrid, fromQty: 1, toQty: 2, isConsumer: true, supplies: false, serialId: "ModdedConsumerConv");
+            object moddedConvRoom = partRoomCtor.Invoke(new[] { moddedConvPart, shipE });
+            Assert.False((bool)canAccept.Invoke(moddedConvRoom, new object[] { ironIdx })!);
+            Assert.Equal(ironIdx, (int)findSupply.Invoke(moddedConvRoom, new object?[] { -1, null })!);
+
+            // 6m. Bug #2: missile_launcher HE (3x4=12) & Thermal (2x5=10) MultiResourceStorage CombinedMissileStorage:
+            // delivery works with IsConsumptionEnabled = false and empty rm._sinks, updates actual child storages,
+            // and last-slot manual reservation blocks when assigned but allows when unassigned.
+            void VerifyMultiLauncher(object resId, int resIdx, int childCount, int childMax)
+            {
+                object part = MakePart(shipE);
+                object[] children = new object[childCount];
+                for (int c = 0; c < childCount; c++)
+                {
+                    children[c] = MakeStorage(part, resId, initialResources: 0, maxResources: childMax, isConsumer: false, supplies: false, serialId: $"MissileStorage{(char)('A' + c)}");
+                }
+                object combined = MakeMultiStorage(part, resId, children, isConsumer: true, supplies: false, serialId: "CombinedMissileStorage", consumerEnabled: false, wireEvents: true);
+                object room = partRoomCtor.Invoke(new[] { part, shipE });
+                int totalCap = childCount * childMax;
+                for (int delivered = 1; delivered <= totalCap - 1; delivered++)
+                {
+                    Assert.True((bool)canAccept.Invoke(room, new object[] { resIdx })!);
+                    Assert.True((bool)put.Invoke(room, new object[] { resIdx })!);
+                    Assert.Equal(delivered, TileResources(combined));
+                    Assert.Equal(delivered, children.Sum(TileResources));
+                }
+
+                // Last slot reserved by assigned manual delivery -> blocked.
+                object assignedJob = MakeManualJob(shipE, remoteSrc, combined, resId, requested: 1, anticipatedDelivery: 1, anticipatedPickUp: 1);
+                SetSinkManualReservation(combined, resId, 1, assignedJob);
+                Assert.False((bool)canAccept.Invoke(room, new object[] { resIdx })!);
+
+                // Last slot reserved by unassigned manual delivery (0 crew) -> allowed, fills actual child storage.
+                object unassignedJob = MakeManualJob(shipE, remoteSrc, combined, resId, requested: 1, anticipatedDelivery: 0, anticipatedPickUp: 0);
+                SetSinkManualReservation(combined, resId, 1, unassignedJob);
+                Assert.True((bool)canAccept.Invoke(room, new object[] { resIdx })!);
+                Assert.True((bool)put.Invoke(room, new object[] { resIdx })!);
+                Assert.Equal(totalCap, TileResources(combined));
+                Assert.Equal(totalCap, children.Sum(TileResources));
+                Assert.False((bool)canAccept.Invoke(room, new object[] { resIdx })!);
+            }
+            VerifyMultiLauncher(heId, heIdx, childCount: 3, childMax: 4);
+            VerifyMultiLauncher(thermalId, thermalIdx, childCount: 2, childMax: 5);
+
+            // MultiResourceStorage source with IsAutomaticSupplyEnabled = false and empty rm._sources -> FindSupply & Take decrement child storage.
+            object multiSrcPart = MakePart(shipE);
+            object multiSrcChild = MakeStorage(multiSrcPart, heId, initialResources: 3, maxResources: 4, isConsumer: false, supplies: false, serialId: "InnerHe");
+            object multiSrc = MakeMultiStorage(multiSrcPart, heId, new[] { multiSrcChild }, isConsumer: false, supplies: true, serialId: "CombinedHeOut", autoSupplyEnabled: false, wireEvents: true);
+            object multiSrcRoom = partRoomCtor.Invoke(new[] { multiSrcPart, shipE });
+            Assert.Equal(heIdx, (int)findSupply.Invoke(multiSrcRoom, new object?[] { -1, null })!);
+            Assert.True((bool)take.Invoke(multiSrcRoom, new object[] { heIdx })!);
+            Assert.Equal(2, TileResources(multiSrcChild));
+            Assert.Equal(2, TileResources(multiSrc));
+
+            // 6n. Bug #2: consumer-less MultiResourceStorage wrappers (cannon_large AmmoPrereq, chaingun CombinedAmmoStorage + BulletSplitterLeft)
+            // with IsConsumptionEnabled = false and empty rm._sinks still deliver to the real backing storage.
+            object cannonLarge = MakePart(shipE);
+            object loadedAmmo = MakeStorage(cannonLarge, bulletId, initialResources: 0, maxResources: 4, isConsumer: false, supplies: false, serialId: "LoadedAmmo");
+            object ammoTile = MakeTypedTile(cannonLarge, bulletId, initialResources: 0, isConsumer: true, supplies: false, consumerEnabled: false, serialId: "AmmoStorage");
+            object ammoGrid = trgTileType.GetProperty("Grid", Any)!.GetValue(ammoTile)!;
+            MakeMultiStorage(cannonLarge, bulletId, new[] { loadedAmmo, ammoGrid }, isConsumer: false, supplies: false, serialId: "AmmoPrereq", wireEvents: true);
+            object cannonLargeRoom = partRoomCtor.Invoke(new[] { cannonLarge, shipE });
+            Assert.True((bool)canAccept.Invoke(cannonLargeRoom, new object[] { bulletIdx })!);
+            Assert.True((bool)put.Invoke(cannonLargeRoom, new object[] { bulletIdx })!);
+            Assert.Equal(1, TileResources(ammoTile));
+
+            object chaingun = MakePart(shipE);
+            object ammoLeft = MakeStorage(chaingun, bulletId, initialResources: 0, maxResources: 6, isConsumer: true, supplies: false, consumerEnabled: false, serialId: "AmmoStorageLeft");
+            object ammoRight = MakeStorage(chaingun, bulletId, initialResources: 0, maxResources: 6, isConsumer: true, supplies: false, consumerEnabled: false, serialId: "AmmoStorageRight");
+            MakeMultiStorage(chaingun, bulletId, new[] { ammoLeft, ammoRight }, isConsumer: false, supplies: false, serialId: "CombinedAmmoStorage", wireEvents: true);
+            MakeConverter(chaingun, bulletId, ammoLeft, fromQty: 1, toQty: 4, serialId: "BulletSplitterLeft");
+            MakeConverter(chaingun, bulletId, ammoRight, fromQty: 1, toQty: 4, serialId: "BulletSplitterRight");
+            object chaingunRoom = partRoomCtor.Invoke(new[] { chaingun, shipE });
+            Assert.True((bool)canAccept.Invoke(chaingunRoom, new object[] { bulletIdx })!);
+            Assert.True((bool)put.Invoke(chaingunRoom, new object[] { bulletIdx })!);
+            Assert.Equal(1, TileResources(ammoLeft));
+            Assert.Equal(0, TileResources(ammoRight));
+
+            // 6o. MultiResourceStorage overlap guard: when aggregate AND child both act as endpoints in the same role,
+            // the direct path does NOT go through MultiResourceStorage and bypass the child's active reservation.
+            object shipF = MakeShip(0);
+            object rmF = shipType.GetProperty("Resources", Any)!.GetValue(shipF)!;
+
+            // Sink overlap: child has its own consumer holding an active reservation on the sole remaining slot;
+            // aggregate also has Consumer != null (IsConsumptionEnabled = false, not in rmF._sinks).
+            object sinkOverlapPart = MakePart(shipF);
+            object sinkChild = MakeStorage(sinkOverlapPart, ironId, initialResources: MaxStack - 1, maxResources: MaxStack, isConsumer: true, supplies: false, serialId: "OverlapSinkChild");
+            MakeMultiStorage(sinkOverlapPart, ironId, new[] { sinkChild }, isConsumer: true, supplies: false, serialId: "OverlapSinkMulti", consumerEnabled: false, wireEvents: true);
+            registerSink.Invoke(rmF, new[] { sinkChild });
+            object sinkOverlapJob = MakeManualJob(shipF, remoteSrc, sinkChild, ironId, requested: 1, anticipatedDelivery: 1, anticipatedPickUp: 1);
+            SetSinkManualReservation(sinkChild, ironId, 1, sinkOverlapJob);
+            object sinkOverlapRoom = partRoomCtor.Invoke(new[] { sinkOverlapPart, shipF });
+            Assert.False((bool)canAccept.Invoke(sinkOverlapRoom, new object[] { ironIdx })!);
+            Assert.False((bool)put.Invoke(sinkOverlapRoom, new object[] { ironIdx })!);
+            Assert.Equal(MaxStack - 1, TileResources(sinkChild));
+
+            // Source overlap: child supplies resources with an active pickup reservation on its sole unit;
+            // aggregate also has SuppliesResources = true (IsAutomaticSupplyEnabled = false, not in rmF._sources).
+            object srcOverlapPart = MakePart(shipF);
+            object srcChild = MakeStorage(srcOverlapPart, ironId, initialResources: 1, maxResources: MaxStack, isConsumer: false, supplies: true, serialId: "OverlapSrcChild");
+            MakeMultiStorage(srcOverlapPart, ironId, new[] { srcChild }, isConsumer: false, supplies: true, serialId: "OverlapSrcMulti", autoSupplyEnabled: false, wireEvents: true);
+            registerSource.Invoke(rmF, new[] { srcChild });
+            object srcOverlapJob = MakeManualJob(shipB, srcChild, remoteSink, ironId, requested: 1, anticipatedDelivery: 1, anticipatedPickUp: 1);
+            SetSourceManualReservation(srcChild, shipB, 1, srcOverlapJob);
+            object srcOverlapRoom = partRoomCtor.Invoke(new[] { srcOverlapPart, shipF });
+            Assert.Equal(-1, (int)findSupply.Invoke(srcOverlapRoom, new object?[] { -1, null })!);
+            Assert.False((bool)take.Invoke(srcOverlapRoom, new object[] { ironIdx })!);
+            Assert.Equal(1, TileResources(srcChild));
+
+            // MultiResourceStorage over a passive InlineResourceConverter hiding a reserved child ResourceStorage:
+            // aggregate is rejected from direct path because its child is not a plain leaf storage.
+            object convWrapPart = MakePart(shipF);
+            object convLeaf = MakeStorage(convWrapPart, ironId, initialResources: MaxStack - 1, maxResources: MaxStack, isConsumer: true, supplies: false, serialId: "ConvLeaf");
+            object passiveConv = MakeConverter(convWrapPart, ironId, convLeaf, fromQty: 1, toQty: 1, isConsumer: false, supplies: false, serialId: "PassiveConv");
+            MakeMultiStorage(convWrapPart, ironId, new[] { passiveConv }, isConsumer: true, supplies: false, serialId: "MultiOverConv", consumerEnabled: false, wireEvents: true);
+            registerSink.Invoke(rmF, new[] { convLeaf });
+            object convWrapJob = MakeManualJob(shipF, remoteSrc, convLeaf, ironId, requested: 1, anticipatedDelivery: 1, anticipatedPickUp: 1);
+            SetSinkManualReservation(convLeaf, ironId, 1, convWrapJob);
+            object convWrapRoom = partRoomCtor.Invoke(new[] { convWrapPart, shipF });
+            Assert.False((bool)canAccept.Invoke(convWrapRoom, new object[] { ironIdx })!);
+            Assert.False((bool)put.Invoke(convWrapRoom, new object[] { ironIdx })!);
+            Assert.Equal(MaxStack - 1, TileResources(convLeaf));
+
+            // Two MultiResourceStorage aggregates sharing the same child ResourceStorage:
+            // first holds an active reservation in rmF._sinks, second has IsConsumptionEnabled = false -> Put does not steal the slot.
+            object sharedMultiPart = MakePart(shipF);
+            object sharedLeaf = MakeStorage(sharedMultiPart, ironId, initialResources: MaxStack - 1, maxResources: MaxStack, isConsumer: false, supplies: false, serialId: "SharedLeaf");
+            object sharedMultiA = MakeMultiStorage(sharedMultiPart, ironId, new[] { sharedLeaf }, isConsumer: true, supplies: false, serialId: "SharedMultiA", consumerEnabled: true, wireEvents: true);
+            MakeMultiStorage(sharedMultiPart, ironId, new[] { sharedLeaf }, isConsumer: true, supplies: false, serialId: "SharedMultiB", consumerEnabled: false, wireEvents: true);
+            registerSink.Invoke(rmF, new[] { sharedMultiA });
+            object sharedMultiJob = MakeManualJob(shipF, remoteSrc, sharedMultiA, ironId, requested: 1, anticipatedDelivery: 1, anticipatedPickUp: 1);
+            SetSinkManualReservation(sharedMultiA, ironId, 1, sharedMultiJob);
+            object sharedMultiRoom = partRoomCtor.Invoke(new[] { sharedMultiPart, shipF });
+            Assert.False((bool)canAccept.Invoke(sharedMultiRoom, new object[] { ironIdx })!);
+            Assert.False((bool)put.Invoke(sharedMultiRoom, new object[] { ironIdx })!);
+            Assert.Equal(MaxStack - 1, TileResources(sharedLeaf));
+
+            // Transitive wrapper chain: ResourceStorage (Consumer != null, IsConsumptionEnabled = false) -> passive MultiResourceStorage
+            // -> active MultiResourceStorage holding an active reservation on the sole free slot in rmF._sinks -> leaf must NOT steal the slot.
+            object chainPart = MakePart(shipF);
+            object chainLeaf = MakeStorage(chainPart, ironId, initialResources: MaxStack - 1, maxResources: MaxStack, isConsumer: true, supplies: false, consumerEnabled: false, serialId: "ChainLeaf");
+            object chainMid = MakeMultiStorage(chainPart, ironId, new[] { chainLeaf }, isConsumer: false, supplies: false, serialId: "ChainMid", wireEvents: true);
+            object chainOuter = MakeMultiStorage(chainPart, ironId, new[] { chainMid }, isConsumer: true, supplies: false, serialId: "ChainOuter", consumerEnabled: true, wireEvents: true);
+            registerSink.Invoke(rmF, new[] { chainOuter });
+            object chainJob = MakeManualJob(shipF, remoteSrc, chainOuter, ironId, requested: 1, anticipatedDelivery: 1, anticipatedPickUp: 1);
+            SetSinkManualReservation(chainOuter, ironId, 1, chainJob);
+            object chainRoom = partRoomCtor.Invoke(new[] { chainPart, shipF });
+            Assert.False((bool)canAccept.Invoke(chainRoom, new object[] { ironIdx })!);
+            Assert.False((bool)put.Invoke(chainRoom, new object[] { ironIdx })!);
+            Assert.Equal(MaxStack - 1, TileResources(chainLeaf));
+
+            // Second MultiResourceStorage (IsConsumptionEnabled = false) sharing the leaf of a transitive chain
+            // (leaf -> passive MultiResourceStorage -> active MultiResourceStorage holding a reservation in rmF._sinks) -> must NOT steal the slot.
+            object siblingChainPart = MakePart(shipF);
+            object siblingLeaf = MakeStorage(siblingChainPart, ironId, initialResources: MaxStack - 1, maxResources: MaxStack, isConsumer: false, supplies: false, serialId: "SiblingChainLeaf");
+            object siblingMid = MakeMultiStorage(siblingChainPart, ironId, new[] { siblingLeaf }, isConsumer: false, supplies: false, serialId: "SiblingChainMid", wireEvents: true);
+            object siblingOuter = MakeMultiStorage(siblingChainPart, ironId, new[] { siblingMid }, isConsumer: true, supplies: false, serialId: "SiblingChainOuter", consumerEnabled: true, wireEvents: true);
+            MakeMultiStorage(siblingChainPart, ironId, new[] { siblingLeaf }, isConsumer: true, supplies: false, serialId: "SiblingDirectMulti", consumerEnabled: false, wireEvents: true);
+            registerSink.Invoke(rmF, new[] { siblingOuter });
+            object siblingChainJob = MakeManualJob(shipF, remoteSrc, siblingOuter, ironId, requested: 1, anticipatedDelivery: 1, anticipatedPickUp: 1);
+            SetSinkManualReservation(siblingOuter, ironId, 1, siblingChainJob);
+            object siblingChainRoom = partRoomCtor.Invoke(new[] { siblingChainPart, shipF });
+            Assert.False((bool)canAccept.Invoke(siblingChainRoom, new object[] { ironIdx })!);
+            Assert.False((bool)put.Invoke(siblingChainRoom, new object[] { ironIdx })!);
+            Assert.Equal(MaxStack - 1, TileResources(siblingLeaf));
         }
         finally
         {
@@ -762,6 +1033,204 @@ public class GameTests
                 sourceJobsRemove.Invoke(sourceJobsTable, new[] { source });
             }
             assetsField.SetValue(null, prevAssets);
+        }
+    }
+
+    [Fact]
+    public void FilterUiLivePrefixReflectsPausedNeighbourModeSwitch()
+    {
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+
+        Assembly mod = Env.Mod();
+        Type filterUiType = mod.GetType("CrewlessLogistics.Belts.FilterUi", true)!;
+        Type beltManagerType = mod.GetType("CrewlessLogistics.Belts.BeltManager", true)!;
+        Type beltStateType = mod.GetType("CrewlessLogistics.Belts.BeltState", true)!;
+        Type beltTypesType = mod.GetType("CrewlessLogistics.Belts.BeltTypes", true)!;
+        Type partRoomType = mod.GetType("CrewlessLogistics.Belts.PartRoom", true)!;
+        Type partFlowProbeType = mod.GetType("CrewlessLogistics.Belts.PartFlowProbe", true)!;
+        Type loaderType = partFlowProbeType.GetNestedType("Loader", Any)!;
+
+        Assembly game = partRoomType.GetConstructors(Any)[0].GetParameters()[0].ParameterType.Assembly;
+        Type simRootType = game.GetType("Cosmoteer.Simulation.SimRoot", true)!;
+        Type gameRootType = game.GetType("Cosmoteer.Game.GameRoot", true)!;
+        Type playerInputType = game.GetType("Cosmoteer.Simulation.PlayerInputHandler", true)!;
+        Type shipType = game.GetType("Cosmoteer.Ships.Ship", true)!;
+        Type partsManagerType = game.GetType("Cosmoteer.Ships.Parts.PartsManager", true)!;
+        Type partType = game.GetType("Cosmoteer.Ships.Parts.Part", true)!;
+        Type partRulesType = game.GetType("Cosmoteer.Ships.Parts.PartRules", true)!;
+        Type uiToggleType = game.GetType("Cosmoteer.Ships.Parts.UI.PartUIToggle", true)!;
+        Type uiToggleRulesType = game.GetType("Cosmoteer.Ships.Parts.UI.PartUIToggleRules", true)!;
+        Type toggleGuiRulesType = game.GetType("Cosmoteer.Game.PartToggleGuiRules", true)!;
+        Type popoutButtonType = game.GetType("Cosmoteer.Game.Gui.PartPopoutToggleButton", true)!;
+        Type idOfPartRulesType = game.GetType("Cosmoteer.Data.ID`1", true)!.MakeGenericType(partRulesType);
+        Type idOfToggleGuiType = game.GetType("Cosmoteer.Data.ID`1", true)!.MakeGenericType(toggleGuiRulesType);
+        Type idOfResourceType = game.GetType("Cosmoteer.Data.ID`1", true)!.MakeGenericType(game.GetType("Cosmoteer.Resources.ResourceRules", true)!);
+        Type intVec2Type = partRulesType.GetField("Size", Any)!.FieldType;
+
+        static void SetField(object target, string name, object? value)
+        {
+            for (Type? t = target.GetType(); t != null; t = t.BaseType)
+            {
+                FieldInfo? f = t.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                if (f != null)
+                {
+                    f.SetValue(target, value);
+                    return;
+                }
+            }
+            throw new MissingFieldException(target.GetType().FullName, name);
+        }
+
+        MethodInfo indexOf = partRoomType.GetMethod("IndexOf", Any)!;
+        MethodInfo modeOf = beltTypesType.GetMethod("ModeOf", Any)!;
+        int heIdx = (int)indexOf.Invoke(null, new[] { Activator.CreateInstance(idOfResourceType, "missile_part_he")! })!;
+        int nukeIdx = (int)indexOf.Invoke(null, new[] { Activator.CreateInstance(idOfResourceType, "missile_part_nuke")! })!;
+        int heMode = (int)modeOf.Invoke(null, new object[] { heIdx })!;
+        int nukeMode = (int)modeOf.Invoke(null, new object[] { nukeIdx })!;
+        BigInteger heMask = BigInteger.One << heIdx;
+        BigInteger nukeMask = BigInteger.One << nukeIdx;
+
+        // Real vanilla missile_launcher rules (missile_type 0=HE, 2=Nuke) loaded via PartFlowProbe.Loader.
+        object loader = Activator.CreateInstance(loaderType, Env.GameRoot)!;
+        object missileRules = loaderType.GetMethod("Part", Any)!.Invoke(loader, new object[] { "missile_launcher" })!;
+        SetField(missileRules, "ID", Activator.CreateInstance(idOfPartRulesType, "cosmoteer.missile_launcher"));
+        SetField(missileRules, "Size", Activator.CreateInstance(intVec2Type, 2, 4));
+
+        object connRules = RuntimeHelpers.GetUninitializedObject(partRulesType);
+        SetField(connRules, "ID", Activator.CreateInstance(idOfPartRulesType, (string)beltStateType.GetField("ConnectorId", Any)!.GetValue(null)!));
+        SetField(connRules, "Size", Activator.CreateInstance(intVec2Type, 1, 1));
+
+        object sim = RuntimeHelpers.GetUninitializedObject(simRootType);
+        SetField(sim, "<Tick>k__BackingField", 1);
+        Type shipsMgrType = simRootType.GetProperty("Ships", Any)!.PropertyType;
+        object shipsMgr = RuntimeHelpers.GetUninitializedObject(shipsMgrType);
+        FieldInfo shipsListField = shipsMgrType.GetField("_ships", Any)!;
+        shipsListField.SetValue(shipsMgr, Activator.CreateInstance(shipsListField.FieldType));
+        SetField(sim, "<Ships>k__BackingField", shipsMgr);
+        object gameRoot = RuntimeHelpers.GetUninitializedObject(gameRootType);
+        SetField(gameRoot, "<Sim>k__BackingField", sim);
+        object playerInput = RuntimeHelpers.GetUninitializedObject(playerInputType);
+        FieldInfo selectedPartsField = playerInputType.GetField("_selectedParts", Any)!;
+        FieldInfo selectedShipsField = playerInputType.GetField("_selectedShips", Any)!;
+        IDictionary selectedParts = (IDictionary)Activator.CreateInstance(selectedPartsField.FieldType)!;
+        IDictionary selectedShips = (IDictionary)Activator.CreateInstance(selectedShipsField.FieldType)!;
+        selectedPartsField.SetValue(playerInput, selectedParts);
+        selectedShipsField.SetValue(playerInput, selectedShips);
+        SetField(sim, "<PlayerInput>k__BackingField", playerInput);
+
+        object ship = RuntimeHelpers.GetUninitializedObject(shipType);
+        SetField(ship, "_root", sim);
+        object partsMgr = RuntimeHelpers.GetUninitializedObject(partsManagerType);
+        FieldInfo orderedPartsField = partsManagerType.BaseType!.GetField("_orderedParts", Any)!;
+        FieldInfo partsByCellField = partsManagerType.BaseType!.GetField("_partsByCell", Any)!;
+        IList orderedParts = (IList)Activator.CreateInstance(orderedPartsField.FieldType)!;
+        IDictionary partsByCell = (IDictionary)Activator.CreateInstance(partsByCellField.FieldType)!;
+        orderedPartsField.SetValue(partsMgr, orderedParts);
+        partsByCellField.SetValue(partsMgr, partsByCell);
+        SetField(ship, "<Parts>k__BackingField", partsMgr);
+
+        object MakeLivePart(object rules, int x, int y, int w, int h)
+        {
+            object part = RuntimeHelpers.GetUninitializedObject(partType);
+            SetField(part, "p_ship", ship);
+            SetField(part, "<Rules>k__BackingField", rules);
+            SetField(part, "<Location>k__BackingField", Activator.CreateInstance(intVec2Type, x, y));
+            orderedParts.Add(part);
+            for (int dy = 0; dy < h; dy++)
+            {
+                for (int dx = 0; dx < w; dx++)
+                {
+                    partsByCell[Activator.CreateInstance(intVec2Type, x + dx, y + dy)!] = part;
+                }
+            }
+            return part;
+        }
+
+        // Connector at (0, 4) facing Up (0, -1) points directly into missile_launcher at (0, 0)..(1, 3).
+        object missilePart = MakeLivePart(missileRules, 0, 0, 2, 4);
+        object connPart = MakeLivePart(connRules, 0, 4, 1, 1);
+
+        object uiTogglesTable = uiToggleType.GetField("s_partUIToggles", Any)!.GetValue(null)!;
+        MethodInfo togglesAddOrUpdate = uiTogglesTable.GetType().GetMethod("AddOrUpdate", Any)!;
+        MethodInfo togglesRemove = uiTogglesTable.GetType().GetMethod("Remove", new[] { partType })!;
+        Type toggleMapType = uiTogglesTable.GetType().GetGenericArguments()[1];
+
+        object AttachToggle(object part, string toggleId, int initialMode)
+        {
+            object tid = Activator.CreateInstance(idOfToggleGuiType, toggleId)!;
+            object tr = RuntimeHelpers.GetUninitializedObject(uiToggleRulesType);
+            SetField(tr, "ToggleID", tid);
+            object t = RuntimeHelpers.GetUninitializedObject(uiToggleType);
+            SetField(t, "<Part>k__BackingField", part);
+            SetField(t, "<Rules>k__BackingField", tr);
+            SetField(t, "<Mode>k__BackingField", initialMode);
+            IDictionary map = (IDictionary)Activator.CreateInstance(toggleMapType)!;
+            map[tid] = t;
+            togglesAddOrUpdate.Invoke(uiTogglesTable, new[] { part, map });
+            return t;
+        }
+
+        try
+        {
+            object missileToggle = AttachToggle(missilePart, "missile_type", initialMode: 0);
+            AttachToggle(connPart, (string)beltStateType.GetField("FilterToggleId", Any)!.GetValue(null)!, initialMode: 0);
+
+            object manager = Activator.CreateInstance(beltManagerType)!;
+            SetField(manager, "<Ship>k__BackingField", ship);
+            for (Type? bt = beltManagerType.BaseType; bt != null; bt = bt.BaseType)
+            {
+                FieldInfo? nodeField = bt.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                    .FirstOrDefault(f => f.FieldType != typeof(object) && f.FieldType.IsAssignableFrom(shipType));
+                if (nodeField != null)
+                {
+                    nodeField.SetValue(manager, ship);
+                }
+            }
+            Assert.Same(sim, beltManagerType.GetProperty("Sim", Any)!.GetValue(manager));
+            MethodInfo fixedUpdate = beltManagerType.GetMethod("FixedUpdate", Any)!;
+            FieldInfo flowDirtyField = beltManagerType.GetField("_flowDirty", Any)!;
+
+            // Tick 1: BeltManager rebuilds, watches missile_type toggle, computes st.Allowed = missile_part_he.
+            fixedUpdate.Invoke(manager, new object?[] { null, null });
+            Assert.False((bool)flowDirtyField.GetValue(manager)!);
+
+            MethodInfo tryGetState = beltStateType.GetMethod("TryGet", Any)!;
+            object?[] getArgs = { connPart, null };
+            Assert.True((bool)tryGetState.Invoke(null, getArgs)!);
+            object nodeState = getArgs[1]!;
+            FieldInfo allowedField = nodeState.GetType().GetField("Allowed", Any)!;
+            Assert.Equal(heMask, (BigInteger)allowedField.GetValue(nodeState)!);
+
+            // Paused mode switch: HE (0) -> Nuke (2) without calling FixedUpdate.
+            uiToggleType.GetProperty("Mode", Any)!.SetValue(missileToggle, 2);
+            Assert.True((bool)flowDirtyField.GetValue(manager)!);
+            Assert.Equal(heMask, (BigInteger)allowedField.GetValue(nodeState)!);
+
+            // LivePrefix computes live allowed mask read-only: exposes missile_part_nuke, drops HE, mutates nothing.
+            object buttonRules = RuntimeHelpers.GetUninitializedObject(toggleGuiRulesType);
+            SetField(buttonRules, "ToggleID", Activator.CreateInstance(idOfToggleGuiType, (string)beltStateType.GetField("FilterToggleId", Any)!.GetValue(null)!)!);
+            object button = RuntimeHelpers.GetUninitializedObject(popoutButtonType);
+            SetField(button, "<Game>k__BackingField", gameRoot);
+            SetField(button, "<Rules>k__BackingField", buttonRules);
+            selectedParts[connPart] = Activator.CreateInstance(selectedPartsField.FieldType.GetGenericArguments()[1])!;
+
+            var availableModes = new HashSet<int>(Enumerable.Range(0, 24));
+            filterUiType.GetMethod("LivePrefix", Any)!.Invoke(null, new[] { button, availableModes });
+            Assert.Equal(new HashSet<int> { 0, nukeMode, 23 }, availableModes);
+            Assert.DoesNotContain(heMode, availableModes);
+            Assert.Equal(heMask, (BigInteger)allowedField.GetValue(nodeState)!);
+            Assert.True((bool)flowDirtyField.GetValue(manager)!);
+
+            // First FixedUpdate tick after unpause refreshes st.Allowed cleanly.
+            SetField(sim, "<Tick>k__BackingField", 2);
+            fixedUpdate.Invoke(manager, new object?[] { null, null });
+            Assert.False((bool)flowDirtyField.GetValue(manager)!);
+            Assert.Equal(nukeMask, (BigInteger)allowedField.GetValue(nodeState)!);
+        }
+        finally
+        {
+            togglesRemove.Invoke(uiTogglesTable, new[] { missilePart });
+            togglesRemove.Invoke(uiTogglesTable, new[] { connPart });
         }
     }
 
