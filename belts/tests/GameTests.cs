@@ -1235,6 +1235,152 @@ public class GameTests
     }
 
     [Fact]
+    public void ReceivingBiasWholeCellDeliveryOnRealEngineTypes()
+    {
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        Assembly mod = Env.Mod();
+        Assembly game = mod.GetType("CrewlessLogistics.Belts.PartRoom", true)!.GetConstructors(Any)[0].GetParameters()[0].ParameterType.Assembly;
+
+        Type shipType = game.GetType("Cosmoteer.Ships.Ship", true)!;
+        Type partType = game.GetType("Cosmoteer.Ships.Parts.Part", true)!;
+        Type storageType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorage", true)!;
+        Type storageRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorageRules", true)!;
+        Type multiType = game.GetType("Cosmoteer.Ships.Parts.Resources.MultiResourceStorage", true)!;
+        Type multiRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.MultiResourceStorageRules", true)!;
+        Type multiModeType = game.GetType("Cosmoteer.Ships.Parts.Resources.MultiResourceStorageMode", true)!;
+        Type convType = game.GetType("Cosmoteer.Ships.Parts.Resources.InlineResourceConverter", true)!;
+        Type convRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.InlineResourceConverterRules", true)!;
+        Type proxyType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorageProxy", true)!;
+        Type proxyRulesType = game.GetType("Cosmoteer.Ships.Parts.Resources.ResourceStorageProxyRules", true)!;
+        Type innerProxyRulesType = game.GetType("Cosmoteer.Ships.Parts.Logic.ProxyRules", true)!;
+        Type fastRandType = shipType.GetProperty("Rand", Any)!.PropertyType;
+
+        static void Set(object target, string field, object? value)
+        {
+            for (Type? t = target.GetType(); t != null; t = t.BaseType)
+            {
+                if (t.GetField(field, Any) is { } f)
+                {
+                    f.SetValue(target, value);
+                    return;
+                }
+            }
+            throw new InvalidOperationException($"Field {field} not found on {target.GetType().FullName}");
+        }
+        static int IntProp(object obj, string prop) => (int)obj.GetType().GetProperty(prop, Any)!.GetValue(obj)!;
+        static void SetIntProp(object obj, string prop, int val) => obj.GetType().GetProperty(prop, Any)!.SetValue(obj, val);
+        static void AddRes(object obj, int amount) => obj.GetType().GetMethod("AddResources", Any)!.Invoke(obj, new object[] { amount });
+
+        object ship = RuntimeHelpers.GetUninitializedObject(shipType);
+        Set(ship, "<Rand>k__BackingField", Activator.CreateInstance(fastRandType, new object[] { 1UL }));
+        object part = RuntimeHelpers.GetUninitializedObject(partType);
+        Set(part, "p_ship", ship);
+
+        object MakeStore(int max, int start)
+        {
+            object rules = RuntimeHelpers.GetUninitializedObject(storageRulesType);
+            Set(rules, "MaxResources", max);
+            Set(rules, "StartingResources", start);
+            return Activator.CreateInstance(storageType, Any, null, new[] { rules }, null)!;
+        }
+        object MakeProxy()
+        {
+            object rules = RuntimeHelpers.GetUninitializedObject(proxyRulesType);
+            Set(rules, "ProxyRules", RuntimeHelpers.GetUninitializedObject(innerProxyRulesType));
+            Set(rules, "LimitMaxResources", int.MaxValue);
+            Set(rules, "QuantityScale", 1f);
+            object p = Activator.CreateInstance(proxyType, Any, null, new[] { rules }, null)!;
+            Set(p, "<Part>k__BackingField", part);
+            object handler = proxyType.GetField("_proxy", Any)!.GetValue(p)!;
+            Set(handler, "_proxiedPart", part);
+            return p;
+        }
+        void SetProxied(object proxy, object? target)
+        {
+            object handler = proxyType.GetField("_proxy", Any)!.GetValue(proxy)!;
+            handler.GetType().GetProperty("ProxiedComponent", Any)!.SetValue(handler, target);
+        }
+        object MakeMulti(params object[] children)
+        {
+            object rules = RuntimeHelpers.GetUninitializedObject(multiRulesType);
+            Set(rules, "LimitMaxResources", int.MaxValue);
+            Set(rules, "AddMode", Enum.Parse(multiModeType, "InOrder"));
+            Set(rules, "RemoveMode", Enum.Parse(multiModeType, "InReverseOrder"));
+            object agg = Activator.CreateInstance(multiType, Any, null, new[] { rules }, null)!;
+            Set(agg, "<Part>k__BackingField", part);
+            var list = (IList)multiType.GetField("_storages", Any)!.GetValue(agg)!;
+            MethodInfo onRes = multiType.GetMethod("OnStorageResourcesChanged", Any)!;
+            MethodInfo onMax = multiType.GetMethod("OnStorageMaxResourcesChanged", Any)!;
+            foreach (object c in children)
+            {
+                EventInfo evRes = c.GetType().GetEvent("ResourcesChanged", Any)!;
+                EventInfo evMax = c.GetType().GetEvent("MaxResourcesChanged", Any)!;
+                evRes.AddEventHandler(c, Delegate.CreateDelegate(evRes.EventHandlerType!, agg, onRes));
+                evMax.AddEventHandler(c, Delegate.CreateDelegate(evMax.EventHandlerType!, agg, onMax));
+                list.Add(c);
+            }
+            return agg;
+        }
+        object WireConverter(object receiver, int biasMax)
+        {
+            object agg = MakeMulti(receiver, MakeStore(biasMax, biasMax));
+            object rules = RuntimeHelpers.GetUninitializedObject(convRulesType);
+            Set(rules, "FromQuantity", 1000);
+            Set(rules, "ToQuantity", 1);
+            object conv = Activator.CreateInstance(convType, Any, null, new[] { rules }, null)!;
+            Set(conv, "_fromStorage", agg);
+            EventInfo evRes = agg.GetType().GetEvent("ResourcesChanged", Any)!;
+            EventInfo evMax = agg.GetType().GetEvent("MaxResourcesChanged", Any)!;
+            evRes.AddEventHandler(agg, Delegate.CreateDelegate(evRes.EventHandlerType!, conv, convType.GetMethod("OnFromStorageResourcesChanged", Any)!));
+            evMax.AddEventHandler(agg, Delegate.CreateDelegate(evMax.EventHandlerType!, conv, convType.GetMethod("OnFromStorageMaxResourcesChanged", Any)!));
+            return conv;
+        }
+
+        // M = 4800, B = 199: R = 3801 -> 0 free cells; R = 3800 -> 1 free cell, +1 cell delivers 1000 -> 4800.
+        object s4800 = MakeStore(4800, 3801);
+        object c4800 = WireConverter(s4800, 199);
+        Assert.Equal((4, 4), (IntProp(c4800, "Resources"), IntProp(c4800, "MaxResources")));
+        SetIntProp(s4800, "Resources", 3800);
+        Assert.Equal((3, 4), (IntProp(c4800, "Resources"), IntProp(c4800, "MaxResources")));
+        AddRes(c4800, 1);
+        Assert.Equal(4800, IntProp(s4800, "Resources"));
+        Assert.Equal((4, 4), (IntProp(c4800, "Resources"), IntProp(c4800, "MaxResources")));
+
+        // M = 1999, B = 0: R = 1000 -> 0 free cells; R = 999 -> 1 free cell, +1 cell delivers 1000 -> 1999.
+        object s1999 = MakeStore(1999, 1000);
+        object c1999 = WireConverter(s1999, 0);
+        Assert.Equal((1, 1), (IntProp(c1999, "Resources"), IntProp(c1999, "MaxResources")));
+        SetIntProp(s1999, "Resources", 999);
+        Assert.Equal((0, 1), (IntProp(c1999, "Resources"), IntProp(c1999, "MaxResources")));
+        AddRes(c1999, 1);
+        Assert.Equal(1999, IntProp(s1999, "Resources"));
+
+        // Toggled single-store proxy with M = 4800, B = 199: OFF -> 0/0; ON -> 3/4, delivers 1000 -> 4800; OFF -> 0/0.
+        object backing = MakeStore(4800, 3800);
+        object recvProxy = MakeProxy();
+        object cProxy = WireConverter(recvProxy, 199);
+        Assert.Equal((0, 0), (IntProp(cProxy, "Resources"), IntProp(cProxy, "MaxResources")));
+        SetProxied(recvProxy, backing);
+        Assert.Equal((3, 4), (IntProp(cProxy, "Resources"), IntProp(cProxy, "MaxResources")));
+        AddRes(cProxy, 1);
+        Assert.Equal(4800, IntProp(backing, "Resources"));
+        SetProxied(recvProxy, null);
+        Assert.Equal((0, 0), (IntProp(cProxy, "Resources"), IntProp(cProxy, "MaxResources")));
+
+        // Hub delivery via recipient's CrewlessLogisticsRoomInlet: closed or full inlet receives 0; open inlet at 3800 receives 1000.
+        SetIntProp(s4800, "Resources", 3801);
+        object roomInlet = MakeProxy();
+        object hubRecipients = MakeMulti(roomInlet);
+        Assert.Equal(0, IntProp(hubRecipients, "RemainingCapacity")); // inlet closed
+        SetProxied(roomInlet, c4800);
+        Assert.Equal(0, IntProp(hubRecipients, "RemainingCapacity")); // inlet open, recipient full (3801/4800)
+        SetIntProp(s4800, "Resources", 3800);
+        Assert.Equal(1, IntProp(hubRecipients, "RemainingCapacity"));
+        AddRes(hubRecipients, 1);
+        Assert.Equal(4800, IntProp(s4800, "Resources"));
+    }
+
+    [Fact]
     public void R1NestedComponentIdsUnique()
     {
         Env.RequireGame();

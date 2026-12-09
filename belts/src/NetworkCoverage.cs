@@ -29,6 +29,7 @@ internal static partial class NetworkCoverage
     {
         public readonly SortedDictionary<DeviceKind, int> Covered = new();
         public readonly List<string> Skipped = new();
+        public readonly List<string> Notes = new();
         public int Ports;
         public int Derived;
         public string? NotApplied;
@@ -54,6 +55,10 @@ internal static partial class NetworkCoverage
         {
             Report r = Apply(rulesFile);
             Log.Info(r.Summary());
+            foreach (string n in r.Notes)
+            {
+                Log.Info("  " + n);
+            }
             foreach (string s in r.Skipped)
             {
                 Log.Info("  skipped " + s);
@@ -75,6 +80,8 @@ internal static partial class NetworkCoverage
         public readonly HashSet<OTGroupNode> PartClosure = new(ReferenceEqualityComparer.Instance);
         public readonly HashSet<OTGroupNode> ComponentsClosure = new(ReferenceEqualityComparer.Instance);
         public DeviceDecision? Decision;
+        public string[] ReceivableBuffs = Array.Empty<string>();
+        public readonly Dictionary<string, DeviceComponent> Comps = new(DeviceClassifier.IdComparer);
         public string? Template;
         public List<(string Name, string Text)> Children = new();
         /// <summary>Existing local Components group, or null: create <c>Components : ^/K/Components {}</c>.</summary>
@@ -84,6 +91,10 @@ internal static partial class NetworkCoverage
 
         /// <summary>Already holds CrewlessLogistics* components (own parts, another source, or a second run): left as is.</summary>
         public bool Networked;
+        /// <summary>Already declares a non-void CrewlessLogisticsRoomInlet (top-level or nested ToggledComponents).</summary>
+        public bool HasRoomInlet;
+        /// <summary>Component scanning failed; capacity cannot be bounded when targeted by remote proxies.</summary>
+        public bool ScanFailed;
 
         public bool Planned => Template != null;
     }
@@ -100,6 +111,52 @@ internal static partial class NetworkCoverage
         // Templates sit next to the cable rules; PathWithFile is the absolute form ModAddBaseAction adds.
         IOTNode Tmpl(string path) => cable.FindAtPath(path);
         string PathOf(string rel) => Tmpl(rel).PathWithFile;
+
+        // Cross-part recipient safety check: a hub's adapter feeds every covered Consumer/EngineRoom (and any
+        // pre-existing CrewlessLogisticsRoomInlet) carrying its BuffType, so downgrade any hub whose BuffType reaches
+        // itself (BuffsSelf), a pre-existing RoomInlet, or a covered part without a verified native ViaBuffs storage.
+        var allParts = new Dictionary<string, IReadOnlyDictionary<string, DeviceComponent>?>(DeviceClassifier.IdComparer);
+        foreach (Entry e in entries)
+        {
+            allParts[e.Id] = e.ScanFailed ? null : e.Comps;
+        }
+        foreach (Entry h in entries)
+        {
+            if (h.Decision is not { Kind: DeviceKind.EngineRoom, Skip: null, Provider: { } provId, BuffType: { } buff, ViaBuffsComponentIds: { } viaIds } d)
+            {
+                continue;
+            }
+            bool buffsSelf = h.Comps.TryGetValue(provId, out var prov) && prov.BuffsSelf;
+            Entry? mismatch = entries.FirstOrDefault(r =>
+            {
+                if (!r.ReceivableBuffs.Contains(buff, DeviceClassifier.IdComparer))
+                {
+                    return false;
+                }
+                if (r == h)
+                {
+                    return buffsSelf;
+                }
+                if (r.HasRoomInlet)
+                {
+                    return true;
+                }
+                return r.Decision is { Kind: DeviceKind.Consumer or DeviceKind.EngineRoom, Skip: null } rd
+                    && !DeviceClassifier.IsValidHubRecipient(r.Comps, rd, viaIds, r.Id, allParts);
+            });
+            if (mismatch != null)
+            {
+                h.Decision = d with
+                {
+                    Kind = DeviceKind.Consumer,
+                    Provider = null,
+                    ProviderToggle = null,
+                    BuffType = null,
+                    ViaBuffsComponentIds = null,
+                };
+                report.Notes.Add($"downgraded {h.Id} to Consumer: recipient {mismatch.Id} accepts buff {buff} without a matching native ViaBuffs storage ({string.Join(", ", viaIds)})");
+            }
+        }
 
         // Phase 1: plans on the unmodified root.
         foreach (Entry e in entries)
@@ -362,35 +419,62 @@ internal static partial class NetworkCoverage
                     }
                 }
                 Closure(part, ctx, e.PartClosure);
+                if (Try(part, ctx, "ReceivableBuffs", out string[]? buffs) && buffs != null)
+                {
+                    e.ReceivableBuffs = buffs;
+                }
                 if (part.FindAtPath("Components", ctx, out OTContext? cc) is OTGroupNode components)
                 {
                     Closure(components, cc, e.ComponentsClosure);
                     e.Networked = components.GetChildren(cc).Any(c => c.Name.StartsWith(Prefix, StringComparison.Ordinal));
-                    e.Decision = e.Networked ? new DeviceDecision(DeviceKind.None) : Classify(part, ctx, components, cc);
+                    e.HasRoomInlet = HasComponent(components, cc, "CrewlessLogisticsRoomInlet");
+                    string? scanError = null;
+                    try
+                    {
+                        Scan(components, cc, e.Comps);
+                    }
+                    catch (Exception ex)
+                    {
+                        e.ScanFailed = true;
+                        scanError = ex.Message; // unknown schema: classified as far as it goes, then skipped with this reason
+                    }
+                    e.Decision = e.Networked ? new DeviceDecision(DeviceKind.None) : Classify(e, scanError);
                 }
             }
             catch (Exception ex)
             {
+                e.ScanFailed = true;
                 e.Decision = new DeviceDecision(DeviceKind.None, "Unreadable part rules: " + ex.Message);
             }
         }
         return entries;
     }
 
-    private static DeviceDecision Classify(OTGroupNodeEx part, OTContext? ctx, OTGroupNode components, OTContext? cc)
+    private static bool HasComponent(OTGroupNode group, OTContext? ctx, string name)
     {
-        var comps = new Dictionary<string, DeviceComponent>(StringComparer.Ordinal);
-        string? scanError = null;
-        try
+        foreach (var (node, c) in group.GetChildrenWithContext(ctx))
         {
-            Scan(components, cc, comps);
+            if (node is OTVoidNode)
+            {
+                continue;
+            }
+            if (DeviceClassifier.IdComparer.Equals(node.Name, name))
+            {
+                return true;
+            }
+            if (Try(node, c, "Type", out string? type) && type == "ToggledComponents"
+                && node.FindAtPath("Components", c, out OTContext? nc) is OTGroupNode nested && HasComponent(nested, nc, name))
+            {
+                return true;
+            }
         }
-        catch (Exception ex)
-        {
-            scanError = ex.Message; // unknown schema: classified as far as it goes, then skipped with this reason
-        }
-        Try(part, ctx, "TypeCategories", out string[]? categories);
-        return DeviceClassifier.Classify(categories ?? Array.Empty<string>(), comps, scanError);
+        return false;
+    }
+
+    private static DeviceDecision Classify(Entry e, string? scanError)
+    {
+        Try(e.Part, e.Ctx, "TypeCategories", out string[]? categories);
+        return DeviceClassifier.Classify(categories ?? Array.Empty<string>(), e.Comps, scanError);
     }
 
     private static void Closure(OTGroupNode g, OTContext? ctx, HashSet<OTGroupNode> set)
@@ -431,7 +515,19 @@ internal static partial class NetworkCoverage
             else
             {
                 var x = new DeviceComponent { Id = node.Name, Type = type, ResourceType = resource, Conditional = conditional };
-                x.HasViaBuffs = node.TryFindAtPath("ViaBuffs", out IOTNode? _, c, out OTContext? _);
+                x.HasViaBuffs = node.TryFindAtPath("ViaBuffs", out IOTNode? vbNode, c, out OTContext? _) && vbNode is not OTVoidNode;
+                if (x.HasViaBuffs)
+                {
+                    x.HasIncomingBuffs = node.TryFindAtPath("ViaBuffs/IncomingBuffTypes", out IOTNode? incNode, c, out OTContext? _) && incNode is not OTVoidNode;
+                    if (Try(node, c, "ViaBuffs/ComponentID", out string? vbId) && vbId != null)
+                    {
+                        x.ViaBuffsComponentIds = new[] { vbId };
+                    }
+                    else
+                    {
+                        Try(node, c, "ViaBuffs/ComponentIDs", out x.ViaBuffsComponentIds);
+                    }
+                }
                 foreach (string f in RefFields)
                 {
                     if (!node.TryFindAtPath(f, out IOTNode? _, c, out OTContext? _))
@@ -468,6 +564,45 @@ internal static partial class NetworkCoverage
                 {
                     x.AllowNonOperationalMinPriorityDelivery = allow;
                 }
+                if (Try(node, c, "InvertOperationalToggle", out bool inv))
+                {
+                    x.InvertOperationalToggle = inv;
+                }
+                if (type == "GridBuffProvider" && Try(node, c, "BuffsSelf", out bool buffsSelf))
+                {
+                    x.BuffsSelf = buffsSelf;
+                }
+                if (type == "ResourceStorageProxy")
+                {
+                    x.HasProxyableComponents = node.TryFindAtPath("ProxyableComponents", out IOTNode? paNode, c, out OTContext? _) && paNode is not OTVoidNode;
+                    if (Try(node, c, "InvertProxyToggle", out bool invProxy))
+                    {
+                        x.InvertProxyToggle = invProxy;
+                    }
+                    x.HasPartCriteria = node.TryFindAtPath("PartCriteria", out IOTNode? pcNode, c, out OTContext? _) && pcNode is not OTVoidNode;
+                    if (x.HasPartCriteria)
+                    {
+                        x.PartCriteriaIds = ReadPartCriteriaIds(node, c);
+                    }
+                }
+                if (type is "MultiResourceStorage" or "ResourceStorageProxy" && node.TryFindAtPath("LimitMaxResources", out IOTNode? limNode, c, out OTContext? _) && limNode is not OTVoidNode)
+                {
+                    try
+                    {
+                        if (Try(node, c, "LimitMaxResources", out int lim))
+                        {
+                            x.LimitMaxResources = lim;
+                        }
+                        else
+                        {
+                            x.LimitMaxResourcesUnreadable = true;
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        x.LimitMaxResourcesUnreadable = true;
+                    }
+                }
                 try
                 {
                     x.MaxResources = Try(node, c, "MaxResources", out int max) ? max : null;
@@ -491,6 +626,47 @@ internal static partial class NetworkCoverage
                 Scan(nested, nc, comps, true); // exists only while the ToggledComponents branch is on
             }
         }
+    }
+
+    /// <summary>
+    /// Reads PartCriteria ID/IDs union (matching RelativePartCriteria.cs:61-69). Returns null if absent,
+    /// if ExcludeID is declared (vanilla merges it into IDs), or if ID/IDs cannot be read cleanly.
+    /// </summary>
+    private static string[]? ReadPartCriteriaIds(IOTNode node, OTContext? c)
+    {
+        if (!node.TryFindAtPath("PartCriteria", out IOTNode? pc, c, out OTContext? _) || pc is OTVoidNode)
+        {
+            return null;
+        }
+        if (node.TryFindAtPath("PartCriteria/ExcludeID", out IOTNode? ex, c, out OTContext? _) && ex is not OTVoidNode)
+        {
+            return null;
+        }
+        var ids = new List<string>();
+        try
+        {
+            if (node.TryFindAtPath("PartCriteria/IDs", out IOTNode? idsNode, c, out OTContext? _) && idsNode is not OTVoidNode)
+            {
+                if (!Try(node, c, "PartCriteria/IDs", out string[]? list) || list == null)
+                {
+                    return null;
+                }
+                ids.AddRange(list);
+            }
+            if (node.TryFindAtPath("PartCriteria/ID", out IOTNode? idNode, c, out OTContext? _) && idNode is not OTVoidNode)
+            {
+                if (!Try(node, c, "PartCriteria/ID", out string? single) || single == null)
+                {
+                    return null;
+                }
+                ids.Add(single);
+            }
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        return ids.Count > 0 ? ids.Distinct(StringComparer.Ordinal).ToArray() : null;
     }
 
     /// <summary>MultiToggle Mode, Invert and Toggles entries (plain name or { Toggle; Invert }); any unreadable entry leaves Entries null.</summary>
