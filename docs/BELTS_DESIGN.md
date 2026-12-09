@@ -1,6 +1,6 @@
 # Belts design (Factorio-style logistics) — spec, v1 implemented (§18)
 
-Status: shipped on `main` (current version 0.6.4, `ProtocolVersion` 12). Game 0.30.5. Engine refs are to `E:\DEV\cosmoteer\Decompiled`
+Status: shipped on `main` (current version 0.6.5, `ProtocolVersion` 13). Game 0.30.5. Engine refs are to `E:\DEV\cosmoteer\Decompiled`
 (`D:` = vanilla `D:\Steam\steamapps\common\Cosmoteer\Data\ships\terran`). Codex review folded in at the end.
 
 ## 0. Scope (owner decisions, latest wins)

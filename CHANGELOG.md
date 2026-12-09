@@ -2,6 +2,15 @@
 
 All notable changes to Crewless Logistics (formerly Powergrid). Versions match `mod/mod.rules` `Version`.
 
+## 0.6.5 (2026-12-10)
+
+Modded power-hub & non-1000 battery capacity coverage fix and multiplayer protocol bump (`ProtocolVersion` 12 -> 13). Save format is unchanged and remains compatible with `0.6.0+` saves; Cosmoteer requires matching `mod.rules` versions in multiplayer.
+
+- Generalized structural power-distribution hub detection beyond vanilla `EnginePowerDistribution` so custom Engine-Room-style control rooms (such as Tiered Parts' Factory Manager, Weapon Control Room, and Sensor Array) automatically receive the Electrical Network switch and distribute whole batteries to verified native recipients, falling back safely to local consumer charging if a hub's buff targets incompatible recipients.
+- Supported non-multiple-of-1000 battery capacities (`>= 1000`, such as Tiered Parts' scaled Damage Control Room, Observatory, and tiered vanilla parts) via exact per-part receiving bias (`999 - (MaxResources % 1000)`) while preserving whole-cell conservation, `LimitMaxResources`, toggle polarity, proxy float precision, and inheritance resets.
+- Fixed an out-of-bounds guard when a hub defines zero crew battery receivers and matched Cosmoteer's case-insensitive `ID` comparisons across coverage classification and recipient verification.
+- Bumped belt simulation integrity `ProtocolVersion` from `12` to `13`.
+
 ## 0.6.4 (2026-12-07)
 
 Belt splitter/multi-storage & paused mode-switch fix and multiplayer protocol bump (`ProtocolVersion` 11 -> 12). Save format is unchanged and remains compatible with `0.6.0+` saves; Cosmoteer requires matching `mod.rules` versions in multiplayer.
