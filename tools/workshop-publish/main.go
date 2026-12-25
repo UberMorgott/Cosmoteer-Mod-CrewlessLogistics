@@ -60,8 +60,6 @@ func run() error {
 	textsDir := flag.String("texts", "", "dir with <steamlang>.txt: first line title, rest description; english.txt required")
 	visFlag := flag.String("visibility", "", "public|friends|private|unlisted (alias hidden); omitted = private on create, left unchanged on update")
 	changeNote := flag.String("changenote", "", "change note for the content update")
-	minVer := flag.String("min-version", "", "required min game branch version, e.g. 0.30.0 (SetRequiredGameVersions; set only if min or max given)")
-	maxVer := flag.String("max-version", "", "required max game branch version")
 	depFlag := flag.Uint64("dependency", 0, "required Workshop item id to add as dependency (AddDependency; idempotent)")
 	var addPreviews []string
 	flag.Func("add-preview", "additional image preview, < 1 MB (AddItemPreviewFile); repeatable; skipped if the item already has one with the same file name", func(s string) error {
@@ -168,6 +166,16 @@ func run() error {
 	if *noContent {
 		fmt.Println("content: not uploaded (-no-content; item keeps its published content)")
 	}
+	if fileID != 0 {
+		pins, err := s.gameVersionPins(fileID)
+		if err != nil {
+			return fmt.Errorf("query game-version pins of %d: %w", fileID, err)
+		}
+		if err := checkGameVersionPins(fileID, pins); err != nil {
+			return err
+		}
+		fmt.Printf("game-version pins: %d checked, 0 pinned\n", len(pins))
+	}
 	if fileID != 0 && len(addPreviews) > 0 {
 		have, err := s.previewNames(fileID)
 		if err != nil {
@@ -207,7 +215,7 @@ func run() error {
 		fmt.Printf("created item %d\n", fileID)
 	}
 
-	// Main update: content, preview, tags, visibility, versions, english (default) text.
+	// Main update: content, preview, tags, visibility, english (default) text.
 	u, err := s.startItemUpdate(appID, fileID)
 	if err != nil {
 		return err
@@ -229,9 +237,6 @@ func run() error {
 	}
 	if absPreview != "" {
 		steps = append(steps, func() error { return u.preview(absPreview) })
-	}
-	if *minVer != "" || *maxVer != "" {
-		steps = append(steps, func() error { return u.gameVersions(*minVer, *maxVer) })
 	}
 	for _, f := range steps {
 		if err := f(); err != nil {
@@ -279,6 +284,32 @@ func run() error {
 		fmt.Println("accept at https://steamcommunity.com/sharedfiles/workshoplegalagreement")
 	}
 	return nil
+}
+
+// checkGameVersionPins rejects items whose revision history has any linked game-version pin:
+// Steam serves a matching pinned revision instead of the latest upload.
+func checkGameVersionPins(fileID uint64, ranges []gameVersionRange) error {
+	var pinned []string
+	for _, r := range ranges {
+		if r.min == "" && r.max == "" {
+			continue
+		}
+		minV, maxV := r.min, r.max
+		if minV == "" {
+			minV = "*"
+		}
+		if maxV == "" {
+			maxV = "*"
+		}
+		pinned = append(pinned, minV+".."+maxV)
+	}
+	if len(pinned) == 0 {
+		return nil
+	}
+	return fmt.Errorf(
+		"item %d has %d linked game-version pin(s) (%s); Steam serves a matching pinned revision instead of the latest upload. Open https://steamcommunity.com/sharedfiles/filedetails/changelog/%d and click Clear on every pinned revision before publishing",
+		fileID, len(pinned), strings.Join(pinned, ", "), fileID,
+	)
 }
 
 // visibilityFor returns the visibility to set, or -1 to leave it unchanged: an explicit

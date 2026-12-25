@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"unsafe"
 )
@@ -30,10 +31,19 @@ func TestVisibilityFor(t *testing.T) {
 	}
 }
 
-// GetAPICallResult rejects a buffer whose size differs from the callback struct.
+// GetAPICallResult / GetQueryUGCResult require exact native struct sizes and offsets.
 func TestCallbackStructSizes(t *testing.T) {
 	if s := unsafe.Sizeof(steamUGCQueryCompleted{}); s != 280 {
 		t.Errorf("SteamUGCQueryCompleted_t size %d, want 280", s)
+	}
+	if s := unsafe.Sizeof(steamUGCDetails{}); s != 9784 {
+		t.Errorf("SteamUGCDetails_t size %d, want 9784", s)
+	}
+	if o := unsafe.Offsetof(steamUGCDetails{}.FileID); o != 0 {
+		t.Errorf("SteamUGCDetails_t.FileID offset %d, want 0", o)
+	}
+	if o := unsafe.Offsetof(steamUGCDetails{}.Result); o != 8 {
+		t.Errorf("SteamUGCDetails_t.Result offset %d, want 8", o)
 	}
 }
 
@@ -73,6 +83,37 @@ func TestDependencyResultIdempotent(t *testing.T) {
 	for r, ok := range map[int32]bool{kEResultOK: true, kEResultDuplicateRequest: true, 2: false, 9: false} {
 		if got := dependencyResultErr(r) == nil; got != ok {
 			t.Errorf("EResult %d: success %v, want %v", r, got, ok)
+		}
+	}
+}
+
+func TestCheckGameVersionPins(t *testing.T) {
+	if err := checkGameVersionPins(3827751334, nil); err != nil {
+		t.Errorf("nil ranges rejected: %v", err)
+	}
+	if err := checkGameVersionPins(3827751334, []gameVersionRange{{}, {}}); err != nil {
+		t.Errorf("empty ranges rejected: %v", err)
+	}
+	err := checkGameVersionPins(3827751334, []gameVersionRange{
+		{},
+		{min: "0.30.4", max: "0.30.4"},
+		{min: "0.30.5"},
+		{max: "0.30.6"},
+	})
+	if err == nil {
+		t.Fatal("expected error for pinned ranges")
+	}
+	msg := err.Error()
+	for _, want := range []string{
+		"3 linked game-version pin(s)",
+		"0.30.4..0.30.4",
+		"0.30.5..*",
+		"*..0.30.6",
+		"https://steamcommunity.com/sharedfiles/filedetails/changelog/3827751334",
+		"Clear",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q missing %q", msg, want)
 		}
 	}
 }
