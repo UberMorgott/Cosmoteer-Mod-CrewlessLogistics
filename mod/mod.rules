@@ -1,6 +1,6 @@
 ID = morgott.crewless_logistics
 Name = "Crewless Logistics"
-Version = 0.6.5
+Version = 0.6.6
 CompatibleGameVersions = ["0.30.5"]
 ModifiesGameplay = true
 ModifiesMultiplayer = true

@@ -2,6 +2,12 @@
 
 All notable changes to Crewless Logistics (formerly Powergrid). Versions match `mod/mod.rules` `Version`.
 
+## 0.6.6 (2026-12-29)
+
+Belt crossing mirror-mode fix (`ProtocolVersion` remains `13`). Save format is unchanged and remains fully compatible with `0.6.x` saves; Cosmoteer requires matching `mod.rules` versions in multiplayer.
+
+- Fixed `morgott.crewless_logistics.belt_crossing` facing the wrong direction under horizontal, vertical, and diagonal (NE/SW, NW/SE) ship editor mirror modes by setting swapped `FlipHRotate` / `FlipVRotate` tables for its local `+X` belt axis.
+
 ## 0.6.5 (2026-12-10)
 
 Modded power-hub & non-1000 battery capacity coverage fix and multiplayer protocol bump (`ProtocolVersion` 12 -> 13). Save format is unchanged and remains compatible with `0.6.0+` saves; Cosmoteer requires matching `mod.rules` versions in multiplayer.

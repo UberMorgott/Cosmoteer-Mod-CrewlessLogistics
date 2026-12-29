@@ -1395,4 +1395,111 @@ public class GameTests
     [Fact]
     public void R3BeltMirrorRotations() =>
         Probe.Run(check => RulesProbes.MirrorRotations(check, Env.ProjectRoot));
+
+    /// <summary>R4: real-engine PartInfo.Mirror* and PartRules.GetShipRelativeCell on merged vanilla+mod rules for all belt parts.</summary>
+    [Fact]
+    public void R4BeltMirrorPartInfo()
+    {
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        Assembly mod = Env.Mod();
+        Type ncType = mod.GetType("CrewlessLogistics.Belts.NetworkCoverage", true)!;
+        Assembly game = mod.GetType("CrewlessLogistics.Belts.PartRoom", true)!.GetConstructors(Any)[0].GetParameters()[0].ParameterType.Assembly;
+
+        Type partRulesType = game.GetType("Cosmoteer.Ships.Parts.PartRules", true)!;
+        Type partInfoType = game.GetType("Cosmoteer.Ships.Parts.PartInfo", true)!;
+        Type intVec2Type = partRulesType.GetField("Size", Any)!.FieldType;
+        FieldInfo xField = intVec2Type.GetField("X", Any)!;
+        FieldInfo yField = intVec2Type.GetField("Y", Any)!;
+        MethodInfo getCell = partRulesType.GetMethod("GetShipRelativeCell", Any)!;
+        MethodInfo mirrorX = partInfoType.GetMethod("MirrorX", Any)!;
+        MethodInfo mirrorY = partInfoType.GetMethod("MirrorY", Any)!;
+        MethodInfo mirrorNESW = partInfoType.GetMethod("MirrorNESW", Any)!;
+        MethodInfo mirrorNWSE = partInfoType.GetMethod("MirrorNWSE", Any)!;
+        FieldInfo locField = partInfoType.GetField("Location", Any)!;
+        FieldInfo rotField = partInfoType.GetField("Rotation", Any)!;
+        FieldInfo flipXField = partInfoType.GetField("FlipX", Any)!;
+        object bounds = Activator.CreateInstance(mirrorX.GetParameters()[0].ParameterType, 0, 0)!;
+        object origin = Activator.CreateInstance(intVec2Type, 0, 0)!;
+
+        MethodInfo tryDef = ncType.GetMethod("Try", Any)!;
+        object ReadField(object node, object? ctx, string path, Type fieldType)
+        {
+            object?[] args = { node, ctx, path, null };
+            Assert.True((bool)tryDef.MakeGenericMethod(fieldType).Invoke(null, args)!, $"Missing merged rules field {path}");
+            return args[3]!;
+        }
+
+        (int X, int Y) Dir(object rules, object info, object localFront)
+        {
+            object loc = locField.GetValue(info)!;
+            int rot = (int)rotField.GetValue(info)!;
+            bool flip = (bool)flipXField.GetValue(info)!;
+            object f = getCell.Invoke(rules, new[] { localFront, loc, rot, flip })!;
+            object c = getCell.Invoke(rules, new[] { origin, loc, rot, flip })!;
+            return ((int)xField.GetValue(f)! - (int)xField.GetValue(c)!, (int)yField.GetValue(f)! - (int)yField.GetValue(c)!);
+        }
+
+        var targets = new Dictionary<string, (int Fx, int Fy)>(StringComparer.Ordinal)
+        {
+            ["morgott.crewless_logistics.belt"] = (0, -1),
+            ["morgott.crewless_logistics.belt_connector"] = (0, -1),
+            ["morgott.crewless_logistics.belt_splitter"] = (0, -1),
+            ["morgott.crewless_logistics.belt_crossing"] = (1, 0),
+        };
+        var found = new HashSet<string>(StringComparer.Ordinal);
+
+        string cwd = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = Env.GameRoot;
+            object root = ncType.GetMethod("BuildRoot", Any)!.Invoke(null, new object[] { Env.GameRoot, new[] { Path.Combine(Env.ProjectRoot, "mod") } })!;
+            object?[] readArgs = { root, null, null };
+            var entries = (IEnumerable)ncType.GetMethod("Read", Any)!.Invoke(null, readArgs)!;
+            foreach (object entry in entries)
+            {
+                Type et = entry.GetType();
+                string id = (string)et.GetField("Id", Any)!.GetValue(entry)!;
+                if (!targets.TryGetValue(id, out var front))
+                {
+                    continue;
+                }
+                found.Add(id);
+                object node = et.GetField("Part", Any)!.GetValue(entry)!;
+                object? ctx = et.GetField("Ctx", Any)!.GetValue(entry);
+
+                object rules = RuntimeHelpers.GetUninitializedObject(partRulesType);
+                foreach (string field in new[] { "Size", "IsRotateable", "IsFlippable", "FlipHRotate", "FlipVRotate" })
+                {
+                    FieldInfo fi = partRulesType.GetField(field, Any)!;
+                    fi.SetValue(rules, ReadField(node, ctx, field, fi.FieldType));
+                }
+                Assert.True((bool)partRulesType.GetField("IsRotateable", Any)!.GetValue(rules)!);
+                Assert.False((bool)partRulesType.GetField("IsFlippable", Any)!.GetValue(rules)!);
+
+                object localFront = Activator.CreateInstance(intVec2Type, front.Fx, front.Fy)!;
+                for (int r = 0; r < 4; r++)
+                {
+                    object orig = Activator.CreateInstance(partInfoType, rules, origin, r, false)!;
+                    var (dx, dy) = Dir(rules, orig, localFront);
+                    foreach (var (mirror, expect) in new (MethodInfo, (int, int))[]
+                    {
+                        (mirrorX, (-dx, dy)),
+                        (mirrorY, (dx, -dy)),
+                        (mirrorNESW, (-dy, -dx)),
+                        (mirrorNWSE, (dy, dx)),
+                    })
+                    {
+                        object mirrored = mirror.Invoke(orig, new[] { bounds })!;
+                        Assert.False((bool)flipXField.GetValue(mirrored)!);
+                        Assert.Equal(expect, Dir(rules, mirrored, localFront));
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Environment.CurrentDirectory = cwd;
+        }
+        Assert.Equal(targets.Count, found.Count);
+    }
 }
