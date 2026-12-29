@@ -19,6 +19,9 @@ Part : <./Data/ships/terran/heat_pipe_crossing/heat_pipe_crossing.rules>/Part
     SelectionTypeID = morgott.crewless_logistics.belt_crossing
     CrewSpeedFactor = .7
     IsFlippable = false
+    // Belt runs along local +X rather than vanilla local -Y, so swap horizontal/vertical flip rotation tables.
+    FlipHRotate = [2, 1, 0, 3]
+    FlipVRotate = [0, 3, 2, 1]
     EditorIcon { Texture { File = "assets/belt_crossing_icon.png"; SampleMode = Linear }; Size = [32, 32] }
     Components : <./Data/ships/terran/heat_pipe_crossing/heat_pipe_crossing.rules>/Part/Components
     {

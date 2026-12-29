@@ -1391,4 +1391,8 @@ public class GameTests
     [Fact]
     public void R2RulesFileListsAndAssets() =>
         Probe.Run(check => RulesProbes.Assets(check, File.Exists(Path.Combine(Env.GameRoot, "Bin", "Cosmoteer.dll")) ? Env.GameRoot : null, Env.ProjectRoot));
+
+    [Fact]
+    public void R3BeltMirrorRotations() =>
+        Probe.Run(check => RulesProbes.MirrorRotations(check, Env.ProjectRoot));
 }
